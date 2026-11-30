@@ -334,6 +334,11 @@ export function minDataProgramada(hoje: Date = new Date()): string {
   return toYmd(d)
 }
 
+/** Pré-aprovada é rotina e não passa por apresentação: vale a partir de hoje (`yyyy-MM-dd`). */
+export function minDataPreAprovada(hoje: Date = new Date()): string {
+  return toYmd(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()))
+}
+
 function formatYmdBr(ymd: string): string {
   const [y, m, d] = ymd.split('-')
   return `${d}/${m}/${y}`
@@ -364,11 +369,20 @@ export function validateGmudFormBySection(
     req(fim > inicio, 'Fim da janela deve ser depois do início', 'Janela de mudança')
   }
 
-  if ((form.tipo === 'Programada' || form.tipo === GMUD_TIPO_PRE_APROVADA) && form.dataInicio !== '') {
+  if (form.tipo === 'Programada' && form.dataInicio !== '') {
     const minimo = minDataProgramada()
     req(
       form.dataInicio >= minimo,
       `Data de início da GMUD ${form.tipo}: a partir de ${formatYmdBr(minimo)} (apresentação na terça + 7 dias)`,
+      'Janela de mudança',
+    )
+  }
+
+  if (form.tipo === GMUD_TIPO_PRE_APROVADA && form.dataInicio !== '') {
+    const minimo = minDataPreAprovada()
+    req(
+      form.dataInicio >= minimo,
+      `Data de início da GMUD ${form.tipo}: a partir de hoje (${formatYmdBr(minimo)})`,
       'Janela de mudança',
     )
   }

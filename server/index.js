@@ -5050,13 +5050,25 @@ app.post('/api/gmud/create', async (req, res) => {
       return res.status(400).json({ success: false, message: 'O fim da janela deve ser depois do início.' });
     }
 
-    if (!existing && (String(body.tipo ?? '').trim() === 'Programada' || isPreAprovada(body.tipo))) {
+    if (!existing && String(body.tipo ?? '').trim() === 'Programada') {
       const dataInicio = String(body.dataInicio ?? '').slice(0, 10);
       const minimo = minDataProgramada();
       if (dataInicio !== '' && dataInicio < minimo) {
         return res.status(400).json({
           success: false,
-          message: `GMUD ${isPreAprovada(body.tipo) ? 'Pré-aprovada' : 'Programada'} só pode iniciar a partir de ${minimo.split('-').reverse().join('/')} (apresentação na terça + 7 dias).`,
+          message: `GMUD Programada só pode iniciar a partir de ${minimo.split('-').reverse().join('/')} (apresentação na terça + 7 dias).`,
+        });
+      }
+    }
+
+    // Pré-aprovada é rotina: sem apresentação nem antecedência, só não pode começar antes de hoje (Brasília).
+    if (!existing && isPreAprovada(body.tipo)) {
+      const dataInicio = String(body.dataInicio ?? '').slice(0, 10);
+      const hoje = brazilNowNaive().slice(0, 10);
+      if (dataInicio !== '' && dataInicio < hoje) {
+        return res.status(400).json({
+          success: false,
+          message: `GMUD Pré-aprovada não pode iniciar antes de hoje (${hoje.split('-').reverse().join('/')}).`,
         });
       }
     }
