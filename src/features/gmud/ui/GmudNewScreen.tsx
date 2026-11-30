@@ -300,7 +300,7 @@ function JanelaDeMudanca({
   form: GmudFormState
   set: <K extends keyof GmudFormState>(key: K, value: GmudFormState[K]) => void
 }) {
-  const minInicio = form.tipo === 'Programada' || form.tipo === GMUD_TIPO_PRE_APROVADA ? minDataProgramada() : undefined
+  const minInicio = form.tipo === 'Programada' ? minDataProgramada() : undefined
   return (
     <Section title="Janela de mudança">
       <GmudJanelaField
