@@ -188,6 +188,7 @@ import {
   deriveNotificationAreas,
 } from './lib/gmudAreaApproval.js';
 import { buildAreaDenialDescription, cancelGmudInElleven } from './lib/gmudEllevenCancel.js';
+import { ehAutorDaGmud, ehSomenteCancelamento } from './lib/gmudAutorCancela.js';
 import {
   MASSIVA_FINALIZE_MODES,
   cleanupMassivaAffected,
@@ -5591,6 +5592,20 @@ app.post('/api/gmud/approval', async (req, res) => {
     if (changesCommitteeDecision(body.statusComite)) {
       actor = await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para acessar o modulo GMUD.');
       await assertGmudCommitteeMember(gmudActorEmail(actor));
+    } else if (ehSomenteCancelamento(body)) {
+      // Cancelar: o Comitê (canApproveGmud) OU o autor da própria GMUD.
+      actor = await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para acessar o modulo GMUD.');
+      const ehComite = actor?.profile?.permissions?.isAdmin === true || actor?.profile?.permissions?.canApproveGmud === true;
+      if (!ehComite) {
+        const alvo = Number.parseInt(String(body.voalleProtocol ?? ''), 10);
+        const gmud = Number.isFinite(alvo) && alvo > 0 ? await getGmudRequest(alvo) : null;
+        if (!ehAutorDaGmud(gmud, gmudActorEmail(actor))) {
+          return res.status(403).json({
+            success: false,
+            message: 'Somente o autor da GMUD ou o Comitê podem cancelá-la.',
+          });
+        }
+      }
     } else {
       actor = await requireSplittersPermission(req, 'canApproveGmud', 'Voce nao tem permissao para aprovar GMUDs.');
     }
