@@ -62,3 +62,16 @@ export function gmudEncerramentoLabel(g: Pick<GmudListItem, 'extra'>): string | 
       return null
   }
 }
+
+/** O e-mail é de quem abriu a GMUD ou do solicitante — esse autor pode cancelar a própria GMUD. */
+export function gmudEhAutor(
+  request: { createdByEmail?: string | null; solicitanteEmail?: string | null } | null | undefined,
+  email: string | null | undefined,
+): boolean {
+  const quem = (email ?? '').trim().toLowerCase()
+  if (quem === '' || !request) return false
+  return (
+    (request.createdByEmail ?? '').trim().toLowerCase() === quem ||
+    (request.solicitanteEmail ?? '').trim().toLowerCase() === quem
+  )
+}

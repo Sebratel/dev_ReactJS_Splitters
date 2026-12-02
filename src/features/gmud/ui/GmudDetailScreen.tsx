@@ -33,7 +33,7 @@ import { GmudRedeExternaImpactoCard, GmudSistemasExternosCard, GmudSistemasInter
 import type { GmudRedeExternaImpactoData, GmudSistemasExternosData, GmudSistemasInternosData } from '@/features/gmud/model/gmudForm'
 import { buildGmudCloseDescription, closeGmudInElleven } from '@/features/gmud/api/closeGmudInElleven'
 import { updateGmudApproval } from '@/features/gmud/api/updateGmudApproval'
-import { gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir } from '@/features/gmud/lib/gmudLifecycle'
 import { useIsGmudCommitteeMember } from '@/features/gmud/hooks/useGmudCommittee'
 import { isGmudDisponivel } from '@/features/gmud/model/gmud'
 import { GmudReportModal } from '@/features/gmud/ui/GmudReportModal'
@@ -280,7 +280,7 @@ export function GmudDetailScreen() {
                 <CheckCircle2 size={14} /> Concluir GMUD
               </button>
             ) : null}
-            {canApprove && gmudPodeCancelar(listItem) ? (
+            {(canApprove || isCommitteeMember || gmudEhAutor(d?.request, profile?.email)) && gmudPodeCancelar(listItem) ? (
               <button
                 type="button"
                 onClick={() => closeMutation.mutate('cancelada')}
