@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AREA_STATUS,
-  buildApprovalUrl,
+  buildGmudUrl,
   computeAreasStatus,
-  createRateLimiter,
   deriveApprovalAreas,
   papelDaArea,
   deriveNotificationAreas,
   generateApprovalToken,
   hashApprovalToken,
-  isValidApprovalTokenShape,
+  podeDecidirPelaArea,
+  validarDecisaoArea,
 } from './gmudAreaApproval.js';
 import { buildAreaDenialDescription, cancelGmudInElleven } from './gmudEllevenCancel.js';
 
@@ -114,39 +114,44 @@ test('computeAreasStatus', () => {
   assert.equal(computeAreasStatus(['pendente', 'negada', 'aprovada']), AREA_STATUS.NEGADA);
 });
 
-test('token: formato válido, único e só o hash é derivável', () => {
+test('token_hash: valor único de 64 caracteres por pessoa', () => {
   const a = generateApprovalToken();
   const b = generateApprovalToken();
-  assert.ok(isValidApprovalTokenShape(a.token));
-  assert.notEqual(a.token, b.token);
+  assert.notEqual(a.hash, b.hash);
   assert.equal(a.hash, hashApprovalToken(a.token));
   assert.equal(a.hash.length, 64);
-  assert.notEqual(a.hash, a.token);
 });
 
-test('token: rejeita formato inválido', () => {
-  for (const bad of ['', 'abc', null, undefined, 123, 'x'.repeat(44), `${'a'.repeat(42)}!`]) {
-    assert.equal(isValidApprovalTokenShape(bad), false);
+test('buildGmudUrl: link do e-mail abre a própria GMUD (sem código público)', () => {
+  assert.equal(buildGmudUrl('https://app.exemplo.com/', 123), 'https://app.exemplo.com/gmud/123');
+  assert.equal(buildGmudUrl('', 7), 'http://localhost:5173/gmud/7');
+});
+
+test('podeDecidirPelaArea: compara e-mail sem caixa nem espaços', () => {
+  const emails = ['Ana@Sebratel.com.br', ' bruno@sebratel.com.br '];
+  assert.equal(podeDecidirPelaArea(emails, 'ana@sebratel.com.br'), true);
+  assert.equal(podeDecidirPelaArea(emails, 'BRUNO@sebratel.com.br'), true);
+  assert.equal(podeDecidirPelaArea(emails, 'carla@sebratel.com.br'), false);
+  assert.equal(podeDecidirPelaArea(emails, ''), false);
+  assert.equal(podeDecidirPelaArea(null, 'ana@sebratel.com.br'), false);
+});
+
+test('validarDecisaoArea: aprovar não exige motivo', () => {
+  assert.deepEqual(validarDecisaoArea({ decision: 'aprovada' }), { decision: 'aprovada', motivo: null });
+  assert.deepEqual(validarDecisaoArea({ decision: 'aprovada', motivo: ' ok ' }), { decision: 'aprovada', motivo: 'ok' });
+});
+
+test('validarDecisaoArea: reprovar exige motivo e corta em 500', () => {
+  assert.throws(() => validarDecisaoArea({ decision: 'negada', motivo: ' x ' }), (e) => e.statusCode === 400);
+  const longo = validarDecisaoArea({ decision: 'negada', motivo: 'a'.repeat(800) });
+  assert.equal(longo.motivo.length, 500);
+  assert.ok(longo.motivo.endsWith('…'));
+});
+
+test('validarDecisaoArea: rejeita decisão desconhecida', () => {
+  for (const bad of [undefined, '', 'pendente', 'APROVADA']) {
+    assert.throws(() => validarDecisaoArea({ decision: bad }), (e) => e.statusCode === 400);
   }
-});
-
-test('buildApprovalUrl coloca o código no fragmento', () => {
-  const url = buildApprovalUrl('https://app.exemplo.com/', 'TOKEN');
-  assert.equal(url, 'https://app.exemplo.com/gmud/aprovar-area#t=TOKEN');
-  assert.ok(!new URL(url).search.includes('TOKEN'));
-  assert.ok(!new URL(url).pathname.includes('TOKEN'));
-  assert.equal(buildApprovalUrl('', 'T'), 'http://localhost:5173/gmud/aprovar-area#t=T');
-});
-
-test('rate limiter respeita limite e janela', () => {
-  let t = 0;
-  const allow = createRateLimiter({ windowMs: 1000, max: 2, now: () => t });
-  assert.equal(allow('ip'), true);
-  assert.equal(allow('ip'), true);
-  assert.equal(allow('ip'), false);
-  assert.equal(allow('outro'), true);
-  t = 1500;
-  assert.equal(allow('ip'), true);
 });
 
 test('cancelGmudInElleven: sem configuração do gateway não chama a rede', async () => {

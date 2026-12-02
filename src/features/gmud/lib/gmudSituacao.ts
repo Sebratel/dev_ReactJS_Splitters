@@ -49,7 +49,7 @@ export function gmudSituacao(g: Item): GmudSituacao {
     return {
       label: e.statusComite === 'aprovada' ? `Comitê aprovou · aguardando áreas ${areas}` : `Aguardando Comitê e áreas ${areas}`,
       tone: 'aguardando',
-      hint: 'O Comitê e as áreas decidem em paralelo; a GMUD só é liberada quando ambos aprovarem.',
+      hint: 'O Comitê e as áreas decidem em paralelo; se o Comitê aprovar, as áreas que faltam são aprovadas junto.',
       voalle,
     }
   }

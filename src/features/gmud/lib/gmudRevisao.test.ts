@@ -97,7 +97,7 @@ describe('o que acontece ao abrir, por tipo e categoria', () => {
   it('Programada: Comitê e áreas em paralelo', () => {
     const [um, dois] = passosAoAbrirGmud({ tipo: 'Programada', categoria: 'sistemas_internos', protocolos: 1 })
     expect(um).toBe('Abre o protocolo no Elleven e registra a GMUD na plataforma.')
-    expect(dois).toMatch(/Comitê e as áreas.*em paralelo.*só é liberada quando todos aprovarem/)
+    expect(dois).toMatch(/Comitê e as áreas.*em paralelo.*dentro da GMUD.*liberada quando todos aprovarem.*aprovadas junto/)
   })
   it('Emergencial: só o Comitê decide', () => {
     expect(passosAoAbrirGmud({ tipo: 'Emergencial', categoria: 'sistemas_externos', protocolos: 1 })[1]).toMatch(/Só o Comitê decide.*só recebem um e-mail/)

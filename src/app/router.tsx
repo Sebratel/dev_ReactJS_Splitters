@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { GmudRoute } from '@/features/gmud/ui/GmudTransitions'
-import { createBrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { ProtectedAppLayout } from '@/app/auth/ProtectedAppLayout'
 import { ProtectedRoute } from '@/app/auth/ProtectedRoute'
 import { PermissionGuard } from '@/app/auth/PermissionGuard'
@@ -58,9 +58,6 @@ const GmudNewPage = lazy(() =>
 const GmudIndicatorsPage = lazy(() =>
   import('@/pages/GmudIndicatorsPage').then((m) => ({ default: m.GmudIndicatorsPage })),
 )
-const GmudAreaApprovalPage = lazy(() =>
-  import('@/pages/GmudAreaApprovalPage').then((m) => ({ default: m.GmudAreaApprovalPage })),
-)
 const GmudDetailPage = lazy(() =>
   import('@/pages/GmudDetailPage').then((m) => ({ default: m.GmudDetailPage })),
 )
@@ -81,11 +78,6 @@ export const router = createBrowserRouter([
   {
     path: '/callback',
     element: <OidcCallbackPage />,
-  },
-  {
-    // Pública de propósito: a pessoa da área decide pelo link do e-mail, sem login.
-    path: '/gmud/aprovar-area',
-    element: <GmudRoute variant="publica"><GmudAreaApprovalPage /></GmudRoute>,
   },
   {
     // Painel de parede (CGR/COR) — rota isolada, fora do RootLayout/Sidebar de
@@ -203,6 +195,12 @@ export const router = createBrowserRouter([
                 <GmudRoute><GmudConfigPage /></GmudRoute>
               </PermissionGuard>
             ),
+          },
+          {
+            // Link antigo do e-mail (aprovação pública por código, desligada em 12/2026): a área
+            // agora aprova dentro da GMUD. Cai na lista, com login.
+            path: 'gmud/aprovar-area',
+            element: <Navigate to="/gmud" replace />,
           },
           {
             path: 'gmud/:protocol',

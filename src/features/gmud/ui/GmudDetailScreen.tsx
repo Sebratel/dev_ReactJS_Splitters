@@ -17,6 +17,8 @@ import { GmudRescheduleModal } from '@/features/gmud/ui/GmudRescheduleModal'
 import { GmudLinkedMassivasCard, GmudScopeCard, GmudTimelineCard, GmudWindowHistoryCard } from '@/features/gmud/ui/detail/GmudDetailCards'
 import { GmudDetailSummary } from '@/features/gmud/ui/detail/GmudDetailSummary'
 import { GmudAreaApprovalsCard } from '@/features/gmud/ui/detail/GmudAreaApprovalsCard'
+import { GmudMyAreaApprovalBanner } from '@/features/gmud/ui/detail/GmudAreaDecision'
+import { minhasAreasPendentes } from '@/features/gmud/lib/gmudAreaDecision'
 import { GmudStatusTrail } from '@/features/gmud/ui/detail/GmudStatusTrail'
 import { buildStatusTrail, closedPendingNotice } from '@/features/gmud/lib/gmudStatusTrail'
 import { formatBrazilDateTimeShortDisplay } from '@/shared/lib/formatBrazilDisplayDate'
@@ -108,7 +110,7 @@ export function GmudDetailScreen() {
   const { protocol: raw } = useParams()
   const protocol = Number.parseInt(String(raw ?? ''), 10)
   const canApprove = useAccessAuthStore((s) => s.hasPermission('canApproveGmud'))
-  // Decidir (avaliar/override) é do Comitê: só quem está na lista de membros (Configurações).
+  // Decidir (avaliar/override) é do Comitê: quem está na lista de membros (Configurações) ou admin.
   const isCommitteeMember = useIsGmudCommitteeMember()
   const [modal, setModal] = useState<'approve' | 'links' | 'reschedule' | 'report' | null>(null)
   const [presenting, setPresenting] = useState(false)
@@ -262,7 +264,7 @@ export function GmudDetailScreen() {
               <button
                 type="button"
                 onClick={() => setModal('approve')}
-                title={aguardandoAreas ? 'O Comitê decide em paralelo às áreas; a GMUD só é liberada quando ambos aprovarem.' : undefined}
+                title={aguardandoAreas ? 'Aprovando pelo Comitê, as áreas que ainda não responderam são aprovadas junto.' : undefined}
                 className={cn(ACTION, 'bg-primary text-neutral-900 ring-primary hover:bg-primary/90 disabled:opacity-50')}
               >
                 <Gavel size={14} /> Avaliar
@@ -334,6 +336,12 @@ export function GmudDetailScreen() {
             </span>
           </div>
 
+          <GmudMyAreaApprovalBanner
+            protocol={protocol}
+            areas={minhasAreasPendentes(d.areaApprovals, { closed, statusAreas, statusComite: d.request?.statusComite })}
+            onChanged={refreshGmud}
+          />
+
           {trailSteps ? <GmudStatusTrail steps={trailSteps} notice={trailNotice} /> : null}
 
           <GmudEllevenStatusAlert
@@ -400,6 +408,7 @@ export function GmudDetailScreen() {
           {modal === 'approve' ? (
             <GmudApprovalModal
               gmud={listItem}
+              areasPendentes={d.areaApprovals.filter((a) => a.status === 'pendente').map((a) => a.areaLabel)}
               onClose={() => setModal(null)}
               onSaved={() => {
                 setModal(null)

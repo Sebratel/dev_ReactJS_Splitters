@@ -101,7 +101,7 @@ export function passosAoAbrirGmud({ tipo, categoria, protocolos }: { tipo: strin
   } else {
     passos.push(
       'Abre o protocolo no Elleven e registra a GMUD na plataforma.',
-      'O Comitê e as áreas recebem o pedido de aprovação em paralelo. A GMUD só é liberada quando todos aprovarem.',
+      'O Comitê e as áreas recebem o pedido de aprovação em paralelo (as áreas aprovam dentro da GMUD). A GMUD é liberada quando todos aprovarem; se o Comitê aprovar, as áreas que faltam são aprovadas junto.',
     )
   }
   if (categoria === 'rede_externa') {
