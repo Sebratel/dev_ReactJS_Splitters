@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GmudAreaApproval } from '@/features/gmud/api/gmudAreaApprovals'
-import { aceitaDecisaoDeArea, minhasAreasPendentes } from '@/features/gmud/lib/gmudAreaDecision'
+import { aceitaDecisaoDeArea, groupAreaApprovalsByGmud, minhasAreasPendentes } from '@/features/gmud/lib/gmudAreaDecision'
 
 const area = (o: Partial<GmudAreaApproval>): GmudAreaApproval => ({
   id: 1, areaId: 1, areaLabel: 'A', status: 'pendente', decidedByEmail: null, decidedByName: null,
@@ -25,5 +25,23 @@ describe('minhasAreasPendentes', () => {
   })
   it('Comitê aprovado não fecha a decisão das áreas', () => {
     expect(aceitaDecisaoDeArea({ ...aberta, statusComite: 'aprovada' })).toBe(true)
+  })
+})
+
+describe('groupAreaApprovalsByGmud', () => {
+  it('junta as áreas da mesma GMUD num item só', () => {
+    const grouped = groupAreaApprovalsByGmud([
+      { protocol: 1, areaId: 10, areaLabel: 'Financeiro', titulo: 'Troca de OLT' },
+      { protocol: 2, areaId: 11, areaLabel: 'RH', titulo: 'Senior' },
+      { protocol: 1, areaId: 12, areaLabel: 'Comercial', titulo: 'Troca de OLT' },
+    ])
+    expect(grouped).toEqual([
+      { protocol: 1, titulo: 'Troca de OLT', areas: ['Financeiro', 'Comercial'] },
+      { protocol: 2, titulo: 'Senior', areas: ['RH'] },
+    ])
+  })
+
+  it('lista vazia não gera item', () => {
+    expect(groupAreaApprovalsByGmud([])).toEqual([])
   })
 })

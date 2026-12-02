@@ -2,21 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
 import { listPendingSplittersAccessRequests } from '@/features/access/api/firestoreAccessRequests'
 import { useHomeDashboardMassivaOpen } from '@/features/massiva/hooks/useHomeDashboardMassivaOpen'
-import { fetchMyPendingAreaApprovals, type MyPendingAreaApproval } from '@/features/gmud/api/gmudAreaApprovals'
+import { fetchMyPendingAreaApprovals } from '@/features/gmud/api/gmudAreaApprovals'
+import { groupAreaApprovalsByGmud } from '@/features/gmud/lib/gmudAreaDecision'
 
 /** Até quantas GMUDs aparecem uma a uma no sino; o resto vai num item só. */
 const MAX_GMUD_ITEMS = 5
-
-/** Agrupa por GMUD: a pessoa pode responder por mais de uma área na mesma GMUD. */
-export function groupAreaApprovalsByGmud(items: MyPendingAreaApproval[]): Array<{ protocol: number; titulo: string; areas: string[] }> {
-  const byProtocol = new Map<number, { protocol: number; titulo: string; areas: string[] }>()
-  for (const item of items) {
-    const current = byProtocol.get(item.protocol) ?? { protocol: item.protocol, titulo: item.titulo, areas: [] }
-    current.areas.push(item.areaLabel)
-    byProtocol.set(item.protocol, current)
-  }
-  return [...byProtocol.values()]
-}
 
 export type AppNotificationTone = 'danger' | 'warning' | 'info'
 

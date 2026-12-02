@@ -1,4 +1,20 @@
-import type { GmudAreaApproval } from '@/features/gmud/api/gmudAreaApprovals'
+import type { GmudAreaApproval, MyPendingAreaApproval } from '@/features/gmud/api/gmudAreaApprovals'
+
+/**
+ * Agrupa por GMUD os pedidos de área esperando quem está logado (sino): a pessoa pode responder
+ * por mais de uma área na mesma GMUD.
+ */
+export function groupAreaApprovalsByGmud(
+  items: MyPendingAreaApproval[],
+): Array<{ protocol: number; titulo: string; areas: string[] }> {
+  const byProtocol = new Map<number, { protocol: number; titulo: string; areas: string[] }>()
+  for (const item of items) {
+    const current = byProtocol.get(item.protocol) ?? { protocol: item.protocol, titulo: item.titulo, areas: [] }
+    current.areas.push(item.areaLabel)
+    byProtocol.set(item.protocol, current)
+  }
+  return [...byProtocol.values()]
+}
 
 /** Botão compacto das ações de aprovação da área (faixa do topo e cartão "Aprovações"). */
 export const AREA_SMALL_BUTTON =
