@@ -19,8 +19,11 @@ export type GmudConfirmOptions = {
   cancelar?: string
   /** `destrutivo` (vermelho, foco no botão de desistir) ou `neutro`. Padrão: neutro. */
   tom?: 'destrutivo' | 'neutro'
-  /** Campo de texto opcional (ex.: relato que vai junto no protocolo). */
-  campoTexto?: { rotulo: string; ajuda?: string; placeholder?: string }
+  /**
+   * Campo de texto (ex.: relato que vai junto no protocolo). `obrigatorio`: o botão de confirmar só
+   * libera com ao menos 3 caracteres (ex.: motivo da reprovação).
+   */
+  campoTexto?: { rotulo: string; ajuda?: string; placeholder?: string; obrigatorio?: boolean }
 }
 
 /** `texto` é o que foi digitado no campo (vazio se não houver campo ou se a pessoa desistiu). */

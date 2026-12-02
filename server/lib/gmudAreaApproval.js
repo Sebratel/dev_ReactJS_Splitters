@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
  * Regras puras da aprovação por área (sem banco, sem rede) — testáveis isoladamente.
  *
  * Fluxo: ao abrir a GMUD, cada área envolvida recebe um pedido de aprovação; basta UMA pessoa
- * da área decidir. Todas as áreas aprovando, a GMUD segue para o Comitê; uma área negando,
- * a GMUD fica negada.
+ * da área decidir, dentro da própria GMUD (com login). Todas as áreas aprovando, falta só o
+ * Comitê; uma área reprovando, a GMUD fica negada. Quando o Comitê (ou um admin) aprova, as
+ * áreas que ainda não responderam são aprovadas junto.
  */
 
 export const AREA_STATUS = Object.freeze({
@@ -80,48 +81,54 @@ export function computeAreasStatus(statuses) {
   return AREA_STATUS.PENDENTE;
 }
 
-const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-
-/** Código de uso no link: 256 bits aleatórios. Só o hash é guardado no banco. */
+/**
+ * Valor aleatório da coluna `token_hash` (chave única de gmud_area_approval_tokens). Até 12/2026 o
+ * código ia num link público de aprovação; hoje a decisão é feita dentro da GMUD, com login, e a
+ * tabela só guarda quem foi chamado a decidir por cada área.
+ */
 export function generateApprovalToken() {
   const token = crypto.randomBytes(32).toString('base64url');
   return { token, hash: hashApprovalToken(token) };
-}
-
-export function isValidApprovalTokenShape(token) {
-  return typeof token === 'string' && TOKEN_RE.test(token);
 }
 
 export function hashApprovalToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
-/**
- * Link enviado por e-mail. O código vai no fragmento (#), que o navegador não envia ao servidor,
- * então não aparece em logs de acesso do nginx nem do BFF.
- */
-export function buildApprovalUrl(baseUrl, token) {
+/** Link da GMUD na plataforma (vai no e-mail que pede a aprovação da área). */
+export function buildGmudUrl(baseUrl, protocol) {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '') || 'http://localhost:5173';
-  return `${base}/gmud/aprovar-area#t=${token}`;
+  return `${base}/gmud/${protocol}`;
 }
 
-/** Limitador simples em memória (por chave, janela deslizante) para os endpoints públicos. */
-export function createRateLimiter({ windowMs, max, now = () => Date.now() }) {
-  const hits = new Map();
-  return function allow(key) {
-    const t = now();
-    const recent = (hits.get(key) ?? []).filter((ts) => t - ts < windowMs);
-    if (recent.length >= max) {
-      hits.set(key, recent);
-      return false;
-    }
-    recent.push(t);
-    hits.set(key, recent);
-    if (hits.size > 5000) {
-      for (const [k, v] of hits) {
-        if (v.every((ts) => t - ts >= windowMs)) hits.delete(k);
-      }
-    }
-    return true;
-  };
+const normalizeEmail = (value) => String(value ?? '').trim().toLowerCase();
+
+/**
+ * Quem está logado responde pela área? `emails`: as pessoas chamadas quando a GMUD foi aberta
+ * somadas às cadastradas na área hoje (quem entrou depois também decide).
+ */
+export function podeDecidirPelaArea(emails, email) {
+  const alvo = normalizeEmail(email);
+  if (alvo === '') return false;
+  return asList(emails).some((e) => normalizeEmail(e) === alvo);
+}
+
+/** Motivo gravado nas áreas aprovadas junto com o Comitê. */
+export const MOTIVO_APROVADA_COM_COMITE = 'Aprovada junto com a aprovação do Comitê';
+
+/**
+ * Confere a decisão de uma área. Reprovar exige motivo (mín. 3 caracteres, corta em 500).
+ * Devolve `{ decision, motivo }` (motivo nulo na aprovação sem texto) ou lança 400.
+ */
+export function validarDecisaoArea({ decision, motivo } = {}) {
+  if (decision !== AREA_STATUS.APROVADA && decision !== AREA_STATUS.NEGADA) {
+    throw Object.assign(new Error('Decisão inválida.'), { statusCode: 400 });
+  }
+  const texto = String(motivo ?? '').trim();
+  // A coluna `motivo` é VARCHAR(500): com as reticências, cabe exatamente.
+  const cortado = texto.length > 500 ? `${texto.slice(0, 499)}…` : texto;
+  if (decision === AREA_STATUS.NEGADA && cortado.length < 3) {
+    throw Object.assign(new Error('Informe o motivo da reprovação.'), { statusCode: 400 });
+  }
+  return { decision, motivo: cortado || null };
 }

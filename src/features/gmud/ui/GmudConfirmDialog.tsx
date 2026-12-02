@@ -24,6 +24,7 @@ export function GmudConfirmDialog({ options, onResolve }: { options: GmudConfirm
   const cancelarRef = useRef<HTMLButtonElement>(null)
   const confirmarRef = useRef<HTMLButtonElement>(null)
   const destrutivo = tom === 'destrutivo'
+  const faltaTexto = campoTexto?.obrigatorio === true && texto.trim().length < 3
   const paragrafos = (Array.isArray(mensagem) ? mensagem : mensagem ? [mensagem] : []).filter((p) => p.trim() !== '')
 
   const desistir = () => onResolve({ confirmado: false, texto: '' })
@@ -106,6 +107,7 @@ export function GmudConfirmDialog({ options, onResolve }: { options: GmudConfirm
               onChange={(e) => setTexto(e.target.value)}
               rows={3}
               placeholder={campoTexto.placeholder}
+              required={campoTexto.obrigatorio === true}
               aria-describedby={campoTexto.ajuda ? `${campoId}-ajuda` : undefined}
               className="mt-1 w-full rounded-lg border border-neutral-300 bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition focus:border-neutral-900 focus:ring-2 focus:ring-neutral-900/20 dark:border-white/20 dark:focus:border-white dark:focus:ring-white/20"
             />
@@ -129,9 +131,10 @@ export function GmudConfirmDialog({ options, onResolve }: { options: GmudConfirm
           <button
             ref={confirmarRef}
             type="button"
+            disabled={faltaTexto}
             onClick={() => onResolve({ confirmado: true, texto })}
             className={cn(
-              'min-h-10 rounded-lg px-5 py-2 text-sm font-semibold shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest',
+              'min-h-10 rounded-lg px-5 py-2 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest',
               destrutivo
                 ? 'bg-red-700 text-white hover:bg-red-800 focus-visible:ring-red-700 dark:focus-visible:ring-red-300'
                 : 'bg-primary text-neutral-900 hover:bg-primary/90 focus-visible:ring-neutral-900/60 dark:focus-visible:ring-white',
