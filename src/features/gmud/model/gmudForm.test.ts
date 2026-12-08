@@ -255,3 +255,27 @@ describe('site inteiro só quando marcado (escopoSiteInteiro)', () => {
     expect(abrangenciaTexto({ escopoRotas: [], escopoSiteInteiro: false })).toBe('')
   })
 })
+
+describe('data mínima na edição', () => {
+  const base = {
+    ...emptyGmudForm('ana@sebratel.com.br', 'Ana'),
+    categoria: 'rede_externa' as const,
+    tipo: 'Programada',
+    dataInicio: '2020-01-06',
+    horaInicio: '05:00',
+    dataFim: '2020-01-06',
+    horaFim: '08:00',
+  }
+  const msgData = (opts?: { dataInicioOriginal?: string }) =>
+    validateGmudFormBySection(base, null, null, opts).some((p) => p.message.includes('Data de início da GMUD'))
+
+  it('na abertura a regra vale', () => {
+    expect(msgData()).toBe(true)
+  })
+  it('na edição com a data intocada a regra não vale', () => {
+    expect(msgData({ dataInicioOriginal: '2020-01-06' })).toBe(false)
+  })
+  it('na edição, mexendo na data a regra volta a valer', () => {
+    expect(msgData({ dataInicioOriginal: '2019-12-01' })).toBe(true)
+  })
+})
