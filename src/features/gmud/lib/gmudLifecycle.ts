@@ -39,6 +39,11 @@ export function gmudPodeAvaliar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'
   return g.extra != null && !gmudComiteDecidido(g) && !gmudEncerrada(g)
 }
 
+/** Mostra o botão "Editar": GMUD da plataforma, Comitê ainda sem decidir e protocolo aberto. */
+export function gmudPodeEditar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'>): boolean {
+  return g.extra != null && !gmudComiteDecidido(g) && !gmudEncerrada(g)
+}
+
 /** Mostra o botão "Concluir": aprovada pelo Comitê e pelas áreas, e protocolo aberto. */
 export function gmudPodeConcluir(g: Pick<GmudListItem, 'extra' | 'conclusionDate'> & { status?: string | null }): boolean {
   return isGmudDisponivel(g.extra?.statusComite, g.extra?.statusAreas) && !gmudEncerrada(g)

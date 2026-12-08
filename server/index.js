@@ -189,6 +189,7 @@ import {
 } from './lib/gmudAreaApproval.js';
 import { buildAreaDenialDescription, cancelGmudInElleven } from './lib/gmudEllevenCancel.js';
 import { ehAutorDaGmud, ehSomenteCancelamento } from './lib/gmudAutorCancela.js';
+import { camposAlterados, motivoSemEdicao } from './lib/gmudEdicao.js';
 import {
   MASSIVA_FINALIZE_MODES,
   cleanupMassivaAffected,
@@ -5028,14 +5029,39 @@ app.post('/api/gmud/create', async (req, res) => {
 
     // F-01: em caso de UPSERT, apenas o criador ou um aprovador pode atualizar (canEditGmudRequest).
     const existing = await getGmudRequest(voalleProtocol);
-    if (!canEditGmudRequest(existing, actorEmail, canApprove)) {
+    // Na edição a regra de quem pode é a do bloco abaixo (autor, Comitê ou quem aprova).
+    if (body.edicao !== true && !canEditGmudRequest(existing, actorEmail, canApprove)) {
       return res.status(403).json({
         success: false,
         message: 'Você não tem permissão para editar a GMUD de outro usuário.',
       });
     }
 
-    const createdByEmail = actorEmail || String(body.solicitanteEmail ?? '');
+    // Edição (antes da decisão do Comitê): só autor, Comitê ou quem aprova; protocolo, tipo e categoria não mudam.
+    const edicao = body.edicao === true;
+    if (edicao) {
+      const bloqueio = motivoSemEdicao(existing);
+      if (bloqueio) {
+        return res.status(existing ? 409 : 404).json({ success: false, message: bloqueio });
+      }
+      const perms = actor?.profile?.permissions ?? {};
+      let podeEditar = perms.isAdmin === true || perms.canApproveGmud === true || ehAutorDaGmud(existing, actorEmail);
+      if (!podeEditar) {
+        const { members } = await getGmudCommittee();
+        podeEditar = podeDecidirComoComite({ members, email: actorEmail, ...gmudCommitteeOpts(actor) });
+      }
+      if (!podeEditar) {
+        return res.status(403).json({ success: false, message: 'Somente o autor da GMUD ou o Comitê podem editá-la.' });
+      }
+      body.tipo = existing.tipo;
+      body.categoria = existing.categoria;
+      body.assignmentId = existing.assignmentId;
+    }
+    const createdByEmail = edicao
+      ? existing.createdByEmail || actorEmail
+      : actorEmail || String(body.solicitanteEmail ?? '');
+    // Nova GMUD sempre confere as datas; na edição só quando a data de início foi mexida.
+    const checarData = !existing || (edicao && String(body.dataInicio ?? '').slice(0, 10) !== String(existing.dataInicio ?? '').slice(0, 10));
 
     const exigeArea = body.categoria === 'sistemas_internos' || body.categoria === 'sistemas_externos';
     if (!existing && exigeArea && gmudAreasFromCategoriaData(body.categoriaData).length === 0) {
@@ -5047,11 +5073,11 @@ app.post('/api/gmud/create', async (req, res) => {
 
     const inicioJanela = `${String(body.dataInicio ?? '').slice(0, 10)} ${String(body.horaInicio ?? '00:00').slice(0, 5)}`;
     const fimJanela = `${String(body.dataFim ?? '').slice(0, 10)} ${String(body.horaFim ?? '00:00').slice(0, 5)}`;
-    if (!existing && body.dataInicio && body.dataFim && fimJanela <= inicioJanela) {
+    if ((!existing || edicao) && body.dataInicio && body.dataFim && fimJanela <= inicioJanela) {
       return res.status(400).json({ success: false, message: 'O fim da janela deve ser depois do início.' });
     }
 
-    if (!existing && String(body.tipo ?? '').trim() === 'Programada') {
+    if (checarData && String(body.tipo ?? '').trim() === 'Programada') {
       const dataInicio = String(body.dataInicio ?? '').slice(0, 10);
       const minimo = minDataProgramada();
       if (dataInicio !== '' && dataInicio < minimo) {
@@ -5063,7 +5089,7 @@ app.post('/api/gmud/create', async (req, res) => {
     }
 
     // Pré-aprovada é rotina: sem apresentação nem antecedência, só não pode começar antes de hoje (Brasília).
-    if (!existing && isPreAprovada(body.tipo)) {
+    if (checarData && isPreAprovada(body.tipo)) {
       const dataInicio = String(body.dataInicio ?? '').slice(0, 10);
       const hoje = brazilNowNaive().slice(0, 10);
       if (dataInicio !== '' && dataInicio < hoje) {
@@ -5098,6 +5124,16 @@ app.post('/api/gmud/create', async (req, res) => {
     }
 
     const result = await createGmudRequest({ ...body, voalleProtocol, createdByEmail });
+    if (edicao) {
+      const campos = camposAlterados(existing, body);
+      await logGmudEvent({
+        voalleProtocol,
+        type: 'editada',
+        actor: gmudActorName(actor) || actorEmail,
+        payload: { campos },
+      });
+      return res.json({ success: true, data: { ...result, camposAlterados: campos } });
+    }
     await logGmudEvent({
       voalleProtocol,
       type: 'criada',
@@ -5164,6 +5200,30 @@ app.post('/api/gmud/create', async (req, res) => {
     return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
       success: false,
       message: safeErrorMessage(error, 'Falha ao registrar a GMUD.'),
+    });
+  }
+});
+
+// Relato enviado ao protocolo no Elleven pelo botão "Relato": fica também na linha do tempo da GMUD.
+app.post('/api/gmud/:protocol/relato', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para acessar o modulo GMUD.');
+    const protocol = Number.parseInt(String(req.params.protocol ?? ''), 10);
+    if (!Number.isFinite(protocol) || protocol <= 0) {
+      return res.status(400).json({ success: false, message: 'Protocolo inválido.' });
+    }
+    const texto = String(req.body?.texto ?? '').trim().slice(0, 4000);
+    if (texto === '') return res.status(400).json({ success: false, message: 'Relato vazio.' });
+    if (!(await getGmudRequest(protocol))) {
+      return res.status(404).json({ success: false, message: 'GMUD não registrada na plataforma.' });
+    }
+    await logGmudEvent({ voalleProtocol: protocol, type: 'relato', actor: gmudActorName(actor) || gmudActorEmail(actor), payload: { texto } });
+    return res.json({ success: true });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao registrar o relato.'),
     });
   }
 });

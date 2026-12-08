@@ -69,6 +69,8 @@ export const GMUD_EVENT_TYPES = new Set([
   'cancelamento_elleven_falhou',
   'cor_lista_enviada',
   'cor_lembrete_enviado',
+  'editada',
+  'relato',
 ]);
 
 let dataPool = null;

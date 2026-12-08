@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gmudCancelada, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudCancelada, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
 
 const extra = (statusComite: string) => ({ statusComite }) as never
 
@@ -31,5 +31,18 @@ describe('autor da GMUD', () => {
     expect(gmudEhAutor(req, '')).toBe(false)
     expect(gmudEhAutor(null, 'ana@sebratel.com.br')).toBe(false)
     expect(gmudEhAutor({ createdByEmail: null, solicitanteEmail: null }, 'ana@sebratel.com.br')).toBe(false)
+  })
+})
+
+describe('editar antes da decisão do Comitê', () => {
+  const aberta = { conclusionDate: null }
+  it('só enquanto o Comitê está pendente e o protocolo aberto', () => {
+    expect(gmudPodeEditar({ ...aberta, extra: extra('pendente') })).toBe(true)
+    expect(gmudPodeEditar({ ...aberta, extra: extra('aprovada') })).toBe(false)
+    expect(gmudPodeEditar({ ...aberta, extra: extra('negada') })).toBe(false)
+    expect(gmudPodeEditar({ conclusionDate: '2026-12-01', extra: extra('pendente') })).toBe(false)
+  })
+  it('GMUD legada (sem registro na plataforma) não edita', () => {
+    expect(gmudPodeEditar({ ...aberta, extra: null })).toBe(false)
   })
 })

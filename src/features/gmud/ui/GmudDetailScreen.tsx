@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CalendarClock, CheckCircle2, ClipboardList, Gavel, Link2, ListTree, Maximize2, MessageSquarePlus } from 'lucide-react'
+import { Ban, CalendarClock, CheckCircle2, ClipboardList, Gavel, Link2, ListTree, Maximize2, MessageSquarePlus, Pencil } from 'lucide-react'
 import { AppPageHeader } from '@/shared/ui/AppPageHeader'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
 import { fetchGmudDetail, type GmudDetail } from '@/features/gmud/api/gmudDetail'
@@ -33,7 +33,7 @@ import { GmudRedeExternaImpactoCard, GmudSistemasExternosCard, GmudSistemasInter
 import type { GmudRedeExternaImpactoData, GmudSistemasExternosData, GmudSistemasInternosData } from '@/features/gmud/model/gmudForm'
 import { buildGmudCloseDescription, closeGmudInElleven } from '@/features/gmud/api/closeGmudInElleven'
 import { updateGmudApproval } from '@/features/gmud/api/updateGmudApproval'
-import { gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
 import { useIsGmudCommitteeMember } from '@/features/gmud/hooks/useGmudCommittee'
 import { isGmudDisponivel } from '@/features/gmud/model/gmud'
 import { GmudReportModal } from '@/features/gmud/ui/GmudReportModal'
@@ -269,6 +269,15 @@ export function GmudDetailScreen() {
               >
                 <Gavel size={14} /> Avaliar
               </button>
+            ) : null}
+            {(canApprove || isCommitteeMember || gmudEhAutor(d?.request, profile?.email)) && gmudPodeEditar(listItem) ? (
+              <Link
+                to={`/gmud/${protocol}/editar`}
+                title="Ajusta os dados da GMUD enquanto o Comitê não decidiu"
+                className={cn(ACTION, 'text-on-surface ring-neutral-200/70 hover:bg-surface-container-low dark:ring-white/10')}
+              >
+                <Pencil size={14} /> Editar
+              </Link>
             ) : null}
             {canApprove && gmudPodeConcluir(listItem) ? (
               <button
