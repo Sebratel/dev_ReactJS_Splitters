@@ -123,8 +123,13 @@ export const GMUD_CLIENTES_MANUAIS_MAX = 2000
 export type GmudRedeExternaImpactoData = {
   tipoIndisponibilidade: string
   duracaoEstimada: string
-  /** Abrangência em rotas (ponto de acesso/slot/PON/splitter) dentro do POP/Site; ausente = site inteiro. */
+  /** Abrangência em rotas (ponto de acesso/slot/PON/splitter) dentro do POP/Site. */
   escopoRotas?: GmudEscopoRede[]
+  /**
+   * true = a GMUD vale para o POP/Site inteiro. false (formulário novo) = só as rotas e os clientes escolhidos
+   * à mão; escolher apenas o POP/Site não impacta ninguém. Ausente (GMUDs antigas) = site inteiro.
+   */
+  escopoSiteInteiro?: boolean
   /** Clientes corporativos ponto a ponto e de fibra apagada escolhidos no Elleven (entram nos afetados pelo contrato). */
   clientesSemSplitter?: GmudClienteSemSplitter[]
   /** Observação em texto livre sobre esses clientes. */
@@ -145,16 +150,20 @@ export function redeExternaImpactoData(form: Pick<GmudFormState, 'impactoParada'
 
 /** `categoria_data` da Rede Externa: impacto de parada + afunilamento na rede; null quando não há nenhum. */
 export function redeExternaCategoriaData(
-  form: Pick<GmudFormState, 'impactoParada' | 'tipoIndisponibilidade' | 'duracaoEstimada' | 'escopoRotas' | 'clientesManuais' | 'clientesSemSplitter'>,
+  form: Pick<GmudFormState, 'impactoParada' | 'tipoIndisponibilidade' | 'duracaoEstimada' | 'escopoRotas' | 'clientesManuais' | 'clientesSemSplitter'> &
+    Partial<Pick<GmudFormState, 'escopoSiteInteiro'>>,
 ): GmudRedeExternaImpactoData | null {
   const impacto = redeExternaImpactoData(form)
   const rotas = normalizeEscopoRotas(form.escopoRotas)
   const manuais = (form.clientesManuais ?? '').trim().slice(0, GMUD_CLIENTES_MANUAIS_MAX)
   const semSplitter = normalizeClientesSemSplitter(form.clientesSemSplitter)
-  if (!impacto && rotas.length === 0 && manuais === '' && semSplitter.length === 0) return null
+  const siteInteiro = typeof form.escopoSiteInteiro === 'boolean' ? form.escopoSiteInteiro : null
+  if (!impacto && rotas.length === 0 && manuais === '' && semSplitter.length === 0 && siteInteiro === null) return null
   return {
     tipoIndisponibilidade: impacto?.tipoIndisponibilidade ?? '',
     duracaoEstimada: impacto?.duracaoEstimada ?? '',
+    // Sempre explícito no formulário novo: é o que separa "site inteiro de propósito" das GMUDs antigas.
+    ...(siteInteiro !== null ? { escopoSiteInteiro: siteInteiro } : {}),
     ...(rotas.length > 0 ? { escopoRotas: rotas } : {}),
     ...(semSplitter.length > 0 ? { clientesSemSplitter: semSplitter } : {}),
     ...(manuais !== '' ? { clientesManuais: manuais } : {}),
@@ -231,8 +240,10 @@ export type GmudFormState = {
   titulo: string
   descricao: string
   popSite: string
-  /** Rede Externa: afunilamento opcional dentro do POP/Site (ponto de acesso, slot, PON, splitter). */
+  /** Rede Externa: afunilamento dentro do POP/Site (ponto de acesso, slot, PON, splitter). */
   escopoRotas: GmudEscopoRede[]
+  /** Rede Externa: marca que a GMUD impacta o POP/Site inteiro. Desligado: só rotas e clientes escolhidos. */
+  escopoSiteInteiro: boolean
   solicitanteNome: string
   solicitanteEmail: string
   areaSolicitante: string
@@ -443,6 +454,7 @@ export function emptyGmudForm(prefillEmail = '', prefillName = ''): GmudFormStat
     descricao: '',
     popSite: '',
     escopoRotas: [],
+    escopoSiteInteiro: false,
     solicitanteNome: prefillName,
     solicitanteEmail: prefillEmail,
     areaSolicitante: '',

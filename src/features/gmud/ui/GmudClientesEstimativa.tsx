@@ -5,7 +5,7 @@ import { useGmudClientImpactEstimate } from '@/features/gmud/hooks/useGmudClient
 const DEBOUNCE_MS = 600
 const COUNT_UP_MS = 700
 
-type Escopo = { popSite: string; escopoRotas: unknown[]; clientesSemSplitter: unknown[] }
+type Escopo = { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('pt-BR')
 

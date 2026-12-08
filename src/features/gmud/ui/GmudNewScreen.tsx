@@ -502,6 +502,7 @@ function RedeExternaFields({
               set('popSite', v)
               // O afunilamento pertence ao site escolhido: trocar o site descarta a escolha anterior.
               if (form.escopoRotas.length > 0) set('escopoRotas', [])
+              if (form.escopoSiteInteiro) set('escopoSiteInteiro', false)
             }}
           />
         </Field>
@@ -513,6 +514,8 @@ function RedeExternaFields({
           popSite={form.popSite}
           value={form.escopoRotas}
           onChange={(v) => set('escopoRotas', v)}
+          siteInteiro={form.escopoSiteInteiro}
+          onSiteInteiro={(v) => set('escopoSiteInteiro', v)}
         />
       </Section>
 
@@ -540,7 +543,7 @@ function RedeExternaFields({
         <div className="sm:col-span-2">
           <span className={LABEL}>Clientes corporativos ponto a ponto e fibra apagada (opcional)</span>
           <p className="mb-2 mt-0.5 text-[11px] text-on-surface-variant/70">
-            O sistema avisa sozinho os clientes da abrangência escolhida (splitters), mas não localiza ponto a ponto nem fibra apagada. Busque no Elleven e escolha quem também precisa ser avisado: eles entram nos afetados pelo contrato.
+            O sistema avisa sozinho os clientes da abrangência escolhida (splitters), mas não localiza ponto a ponto nem fibra apagada. Busque no Elleven e escolha quem também precisa ser avisado: eles entram nos afetados pelo contrato. Se a GMUD afeta só esses clientes, não escolha rota nem marque o site inteiro.
           </p>
           <GmudClientesSemSplitterField
             value={form.clientesSemSplitter}
@@ -553,6 +556,7 @@ function RedeExternaFields({
           <GmudClientesEstimativa
             popSite={form.popSite}
             escopoRotas={form.escopoRotas}
+            escopoSiteInteiro={form.escopoSiteInteiro}
             clientesSemSplitter={form.clientesSemSplitter}
           />
         </div>

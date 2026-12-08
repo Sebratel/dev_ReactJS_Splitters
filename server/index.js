@@ -6418,6 +6418,8 @@ app.post('/api/gmud/clientes-impactados/estimativa', async (req, res) => {
       popSite,
       categoriaData: {
         escopoRotas: Array.isArray(body.escopoRotas) ? body.escopoRotas : [],
+        // O formulário sempre informa: sem marcar "site inteiro", escolher só o POP/Site não impacta ninguém.
+        escopoSiteInteiro: body.escopoSiteInteiro === true,
         clientesSemSplitter: Array.isArray(body.clientesSemSplitter) ? body.clientesSemSplitter : [],
       },
     });

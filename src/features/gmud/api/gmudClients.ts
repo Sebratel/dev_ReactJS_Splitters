@@ -55,7 +55,7 @@ export type GmudClientImpactEstimate = {
 }
 
 export async function estimateGmudClientImpact(
-  input: { popSite: string; escopoRotas: unknown[]; clientesSemSplitter: unknown[] },
+  input: { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] },
   signal?: AbortSignal,
 ): Promise<GmudClientImpactEstimate> {
   const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/gmud/clientes-impactados/estimativa`, {
