@@ -190,6 +190,7 @@ import {
   deriveNotificationAreas,
 } from './lib/gmudAreaApproval.js';
 import { buildAreaDenialDescription, cancelGmudInElleven } from './lib/gmudEllevenCancel.js';
+import { popSiteDaCategoria } from './lib/gmudPopSite.js';
 import { ehAutorDaGmud, ehSomenteCancelamento, motivoAutorNaoPodeCancelar } from './lib/gmudAutorCancela.js';
 import {
   chaveEscopoClientes,
@@ -5059,6 +5060,8 @@ app.post('/api/gmud/create', async (req, res) => {
       body.categoria = existing.categoria;
       body.assignmentId = existing.assignmentId;
     }
+    // (Depois do bloco da edição, que fixa a categoria da GMUD.) POP/Site é só da Rede Externa: o que sobrou no formulário ao trocar de categoria não é gravado.
+    body.popSite = popSiteDaCategoria(body.categoria, body.popSite);
     const createdByEmail = edicao
       ? existing.createdByEmail || actorEmail
       : actorEmail || String(body.solicitanteEmail ?? '');
