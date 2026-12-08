@@ -6,6 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { GmudNewScreen } from '@/features/gmud/ui/GmudNewScreen'
 import { emptyGmudForm, emptyGmudSistemasExternosData, emptyGmudSistemasInternosData } from '@/features/gmud/model/gmudForm'
 
+// Sem Firebase real: carregar o módulo de verdade entra na cobertura do núcleo (limiar de 100%) sem ser testado ali.
+vi.mock('@/shared/config/firebase', () => ({ firebaseApp: null, firebaseAuth: null, firestoreDb: null }))
+
 vi.mock('@/shared/api/fetchWithSessionAuth', () => ({
   fetchWithSessionAuth: async () =>
     new Response(JSON.stringify({ success: true, data: { items: [], pronto: false, applicable: true } }), {
