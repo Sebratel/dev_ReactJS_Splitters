@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -13,6 +13,11 @@ vi.mock('@/shared/api/fetchWithSessionAuth', () => ({
       headers: { 'Content-Type': 'application/json' },
     }),
 }))
+
+// O jsdom não implementa scrollIntoView; a tela o chama (com atraso) ao trocar de etapa.
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn()
+})
 
 function renderEdicao(dataInicio: string) {
   const form = {
