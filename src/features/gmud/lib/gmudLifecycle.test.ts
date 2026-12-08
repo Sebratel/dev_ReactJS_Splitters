@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gmudCancelada, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudAutorPodeCancelar, gmudCancelada, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
 
 const extra = (statusComite: string) => ({ statusComite }) as never
 
@@ -44,5 +44,18 @@ describe('editar antes da decisão do Comitê', () => {
   })
   it('GMUD legada (sem registro na plataforma) não edita', () => {
     expect(gmudPodeEditar({ ...aberta, extra: null })).toBe(false)
+  })
+})
+
+describe('autor cancelando a própria GMUD', () => {
+  const aberta = { conclusionDate: null }
+  it('cancela antes da execução começar', () => {
+    expect(gmudAutorPodeCancelar({ ...aberta, extra: { statusComite: 'pendente', statusExec: 'pendente' } as never })).toBe(true)
+    expect(gmudAutorPodeCancelar({ ...aberta, extra: { statusComite: 'aprovada', statusExec: null } as never })).toBe(true)
+  })
+  it('em execução ou encerrada, só o Comitê cancela', () => {
+    expect(gmudAutorPodeCancelar({ ...aberta, extra: { statusComite: 'aprovada', statusExec: 'em_execucao' } as never })).toBe(false)
+    expect(gmudAutorPodeCancelar({ ...aberta, extra: { statusComite: 'aprovada', statusExec: 'concluida' } as never })).toBe(false)
+    expect(gmudAutorPodeCancelar({ ...aberta, extra: null })).toBe(false)
   })
 })

@@ -2,6 +2,7 @@ import mysql from 'mysql2/promise';
 import { instrumentMysqlPool } from './lib/mysqlPoolObservability.js';
 import { normalizeEscopoRotas } from './lib/gmudEscopoRede.js';
 import { parseValorInvestido } from './lib/gmudMoney.js';
+import { motivoSemEdicao } from './lib/gmudEdicao.js';
 import {
   AREA_STATUS,
   MOTIVO_APROVADA_COM_COMITE,
@@ -397,10 +398,8 @@ export function minDataProgramada(now = new Date()) {
   return base.toISOString().slice(0, 10);
 }
 
-export async function createGmudRequest(input) {
-  await ensureTable();
-  const pool = getMysqlPool();
-
+/** Linha da tabela de GMUD a partir do formulário (usada na criação e na edição). */
+function gmudRowFromInput(input) {
   const protocol = normalizePositiveInt(input.voalleProtocol);
   const row = {
     voalle_protocol: protocol,
@@ -436,20 +435,102 @@ export async function createGmudRequest(input) {
     valor_investido: parseValorInvestido(input.valorInvestido),
     created_by_email: toCleanString(input.createdByEmail) || null,
   };
-
   const cols = Object.keys(row);
-  const placeholders = cols.map(() => '?').join(', ');
   // UPSERT pelo protocolo (reenvio do mesmo protocolo atualiza os campos, não duplica).
   const updates = cols
     .filter((c) => c !== 'voalle_protocol')
     // assignment_id: não sobrescreve um valor já existente com null (re-create sem o id).
     .map((c) => (c === 'assignment_id' ? `${c} = COALESCE(VALUES(${c}), ${c})` : `${c} = VALUES(${c})`))
     .join(', ');
-  const sql = `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${placeholders})
+  const sql = `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})
                ${protocol ? `ON DUPLICATE KEY UPDATE ${updates}` : ''}`;
-  const [result] = await pool.query(sql, cols.map((c) => row[c]));
+  return { protocol, sql, values: cols.map((c) => row[c]) };
+}
+
+export async function createGmudRequest(input) {
+  await ensureTable();
+  const pool = getMysqlPool();
+  const { protocol, sql, values } = gmudRowFromInput(input);
+  const [result] = await pool.query(sql, values);
   const insertedId = result.insertId || null;
   return { id: insertedId, voalleProtocol: protocol };
+}
+
+/**
+ * Edição da GMUD, atômica com a decisão do Comitê: trava a linha, confere que o Comitê ainda não decidiu e o
+ * protocolo está aberto, regrava os campos e sincroniza as aprovações de área no MESMO commit. Se o Comitê
+ * decidir antes, a edição falha com 409 (e nada é gravado).
+ *
+ * `areas` = áreas que a GMUD exige agora (`resolveAreasWithApprovers`). Áreas novas ganham pedido de aprovação;
+ * pedidos pendentes de áreas que saíram são removidos; decisões já tomadas são preservadas.
+ * Devolve as aprovações criadas (para avisar só quem entrou) e as áreas removidas.
+ */
+export async function editGmudRequest(input, { areas = [], ttlDays = 30 } = {}) {
+  await ensureTable();
+  const { protocol, sql, values } = gmudRowFromInput(input);
+  if (!protocol) throw buildError('Protocolo inválido.', 400);
+  const conn = await getMysqlPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [locked] = await conn.query(
+      `SELECT status_comite, elleven_encerrado_em FROM ${TABLE} WHERE voalle_protocol = ? FOR UPDATE`,
+      [protocol],
+    );
+    const atual = locked[0]
+      ? { statusComite: locked[0].status_comite, ellevenEncerradoEm: locked[0].elleven_encerrado_em }
+      : null;
+    const bloqueio = motivoSemEdicao(atual);
+    if (bloqueio) throw buildError(bloqueio, atual ? 409 : 404);
+
+    await conn.query(sql, values);
+
+    const [existentes] = await conn.query(
+      `SELECT id, area_id, status FROM ${AREA_APPROVALS_TABLE} WHERE voalle_protocol = ?`,
+      [protocol],
+    );
+    const novasIds = new Set(areas.map((a) => Number(a.areaId)));
+    const jaTem = new Set(existentes.map((e) => Number(e.area_id)));
+    const removidas = existentes.filter((e) => !novasIds.has(Number(e.area_id)) && e.status === 'pendente');
+    for (const r of removidas) {
+      await conn.query(`DELETE FROM ${AREA_TOKENS_TABLE} WHERE approval_id = ?`, [Number(r.id)]);
+      await conn.query(`DELETE FROM ${AREA_APPROVALS_TABLE} WHERE id = ?`, [Number(r.id)]);
+    }
+
+    const expiresAt = new Date(Date.now() + Math.max(1, Number(ttlDays) || 30) * 86_400_000);
+    const criadas = [];
+    for (const area of areas.filter((a) => !jaTem.has(Number(a.areaId)))) {
+      const [ins] = await conn.query(
+        `INSERT INTO ${AREA_APPROVALS_TABLE} (voalle_protocol, area_id, area_label) VALUES (?, ?, ?)`,
+        [protocol, area.areaId, area.label],
+      );
+      const approvalId = Number(ins.insertId);
+      const pessoas = [];
+      for (const person of area.people) {
+        const { hash } = generateApprovalToken();
+        await conn.query(
+          `INSERT INTO ${AREA_TOKENS_TABLE} (approval_id, user_email, user_display_name, token_hash, expires_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [approvalId, person.email, person.name ?? null, hash, expiresAt],
+        );
+        pessoas.push({ email: person.email, nome: person.name ?? person.email });
+      }
+      criadas.push({ areaId: area.areaId, areaLabel: area.label, pessoas });
+    }
+    if (criadas.length > 0 || removidas.length > 0) await recomputeAreasStatus(conn, protocol);
+
+    await conn.commit();
+    return {
+      id: null,
+      voalleProtocol: protocol,
+      aprovacoesCriadas: criadas,
+      areasRemovidas: removidas.map((r) => Number(r.area_id)),
+    };
+  } catch (error) {
+    await conn.rollback().catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
+  }
 }
 
 const STATUS_COMITE = new Set(['pendente', 'aprovada', 'negada']);

@@ -33,7 +33,7 @@ import { GmudRedeExternaImpactoCard, GmudSistemasExternosCard, GmudSistemasInter
 import type { GmudRedeExternaImpactoData, GmudSistemasExternosData, GmudSistemasInternosData } from '@/features/gmud/model/gmudForm'
 import { buildGmudCloseDescription, closeGmudInElleven } from '@/features/gmud/api/closeGmudInElleven'
 import { updateGmudApproval } from '@/features/gmud/api/updateGmudApproval'
-import { gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudAutorPodeCancelar, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeCancelar, gmudPodeConcluir, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
 import { useIsGmudCommitteeMember } from '@/features/gmud/hooks/useGmudCommittee'
 import { isGmudDisponivel } from '@/features/gmud/model/gmud'
 import { GmudReportModal } from '@/features/gmud/ui/GmudReportModal'
@@ -289,7 +289,8 @@ export function GmudDetailScreen() {
                 <CheckCircle2 size={14} /> Concluir GMUD
               </button>
             ) : null}
-            {(canApprove || isCommitteeMember || gmudEhAutor(d?.request, profile?.email)) && gmudPodeCancelar(listItem) ? (
+            {((canApprove || isCommitteeMember) && gmudPodeCancelar(listItem)) ||
+            (gmudEhAutor(d?.request, profile?.email) && gmudAutorPodeCancelar(listItem)) ? (
               <button
                 type="button"
                 onClick={() => closeMutation.mutate('cancelada')}
@@ -314,7 +315,9 @@ export function GmudDetailScreen() {
                 <CalendarClock size={14} /> Reagendar
               </button>
             ) : null}
-            {(listItem.extra?.assignmentId ?? listItem.assignmentId) != null && !gmudEncerrada(listItem) ? (
+            {(canApprove || isCommitteeMember || gmudEhAutor(d?.request, profile?.email)) &&
+            (listItem.extra?.assignmentId ?? listItem.assignmentId) != null &&
+            !gmudEncerrada(listItem) ? (
               <button
                 type="button"
                 onClick={() => setModal('report')}

@@ -6,7 +6,7 @@ import { useGmudImpactedClients } from '@/features/gmud/hooks/useGmudClients'
 const PAGINA = 100
 
 type Aba = 'residenciais' | 'corporativos'
-type Escopo = { popSite: string; escopoRotas: unknown[]; clientesSemSplitter: unknown[] }
+type Escopo = { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] }
 
 const fmt = (n: number) => n.toLocaleString('pt-BR')
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()

@@ -120,6 +120,7 @@ import {
 } from './usageAnalyticsStore.js';
 import {
   createGmudRequest,
+  editGmudRequest,
   minDataProgramada,
   getGmudExtrasByProtocols,
   setGmudApproval,
@@ -189,7 +190,13 @@ import {
   deriveNotificationAreas,
 } from './lib/gmudAreaApproval.js';
 import { buildAreaDenialDescription, cancelGmudInElleven } from './lib/gmudEllevenCancel.js';
-import { ehAutorDaGmud, ehSomenteCancelamento } from './lib/gmudAutorCancela.js';
+import { ehAutorDaGmud, ehSomenteCancelamento, motivoAutorNaoPodeCancelar } from './lib/gmudAutorCancela.js';
+import {
+  chaveEscopoClientes,
+  createCacheCurto,
+  createLimitador,
+  validarEscopoClientes,
+} from './lib/gmudEscopoClientes.js';
 import { camposAlterados, motivoSemEdicao } from './lib/gmudEdicao.js';
 import {
   MASSIVA_FINALIZE_MODES,
@@ -5045,13 +5052,7 @@ app.post('/api/gmud/create', async (req, res) => {
       if (bloqueio) {
         return res.status(existing ? 409 : 404).json({ success: false, message: bloqueio });
       }
-      const perms = actor?.profile?.permissions ?? {};
-      let podeEditar = perms.isAdmin === true || perms.canApproveGmud === true || ehAutorDaGmud(existing, actorEmail);
-      if (!podeEditar) {
-        const { members } = await getGmudCommittee();
-        podeEditar = podeDecidirComoComite({ members, email: actorEmail, ...gmudCommitteeOpts(actor) });
-      }
-      if (!podeEditar) {
+      if (!(await gmudActorEhAutorOuComite(actor, existing))) {
         return res.status(403).json({ success: false, message: 'Somente o autor da GMUD ou o Comitê podem editá-la.' });
       }
       body.tipo = existing.tipo;
@@ -5065,7 +5066,7 @@ app.post('/api/gmud/create', async (req, res) => {
     const checarData = !existing || (edicao && String(body.dataInicio ?? '').slice(0, 10) !== String(existing.dataInicio ?? '').slice(0, 10));
 
     const exigeArea = body.categoria === 'sistemas_internos' || body.categoria === 'sistemas_externos';
-    if (!existing && exigeArea && gmudAreasFromCategoriaData(body.categoriaData).length === 0) {
+    if ((!existing || edicao) && exigeArea && gmudAreasFromCategoriaData(body.categoriaData).length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Selecione ao menos uma área impactada: são as áreas que serão avisadas quando a GMUD for aprovada.',
@@ -5103,7 +5104,7 @@ app.post('/api/gmud/create', async (req, res) => {
 
     // Aprovação por área: toda área envolvida precisa ter quem aprove ANTES de registrar.
     let areasToApprove = [];
-    if (!existing) {
+    if (!existing || edicao) {
       const labels = deriveApprovalAreas({
         tipo: body.tipo,
         categoria: body.categoria,
@@ -5112,8 +5113,10 @@ app.post('/api/gmud/create', async (req, res) => {
       });
       if (labels.length > 0) {
         areasToApprove = await resolveAreasWithApprovers(labels);
+        // Na edição, áreas que já têm pedido de aprovação seguem como estão: só as NOVAS precisam de responsável.
+        const jaPedidas = edicao ? new Set((await getAreaApprovals(voalleProtocol)).map((a) => a.areaId)) : new Set();
         const semResponsavel = areasToApprove
-          .filter((a) => a.areaId === null || a.people.length === 0)
+          .filter((a) => !jaPedidas.has(a.areaId) && (a.areaId === null || a.people.length === 0))
           .map((a) => a.label);
         if (semResponsavel.length > 0) {
           return res.status(422).json({
@@ -5124,8 +5127,12 @@ app.post('/api/gmud/create', async (req, res) => {
       }
     }
 
-    const result = await createGmudRequest({ ...body, voalleProtocol, createdByEmail });
     if (edicao) {
+      // Atômica com a decisão do Comitê (409 se ele decidiu no meio) e já recria as aprovações das áreas.
+      const result = await editGmudRequest(
+        { ...body, voalleProtocol, createdByEmail },
+        { areas: areasToApprove.filter((a) => a.areaId !== null), ttlDays: Number(process.env.GMUD_APPROVAL_TOKEN_TTL_DAYS) || 30 },
+      );
       const campos = camposAlterados(existing, body);
       await logGmudEvent({
         voalleProtocol,
@@ -5133,8 +5140,27 @@ app.post('/api/gmud/create', async (req, res) => {
         actor: gmudActorName(actor) || actorEmail,
         payload: { campos },
       });
-      return res.json({ success: true, data: { ...result, camposAlterados: campos } });
+      if (result.aprovacoesCriadas.length > 0) {
+        // Só as áreas que entraram na edição são avisadas (as que já estavam chamadas não recebem de novo).
+        const gmudRow = await getGmudRequest(voalleProtocol);
+        void notifyGmudAreaApprovalWebhook({
+          gmud: gmudRow,
+          approvals: result.aprovacoesCriadas,
+          avisos: [],
+          recursosAdministrativos: body.recursosAdministrativos,
+        });
+      }
+      return res.json({
+        success: true,
+        data: {
+          id: result.id,
+          voalleProtocol,
+          camposAlterados: campos,
+          areasAdicionadas: result.aprovacoesCriadas.map((a) => a.areaLabel),
+        },
+      });
     }
+    const result = await createGmudRequest({ ...body, voalleProtocol, createdByEmail });
     await logGmudEvent({
       voalleProtocol,
       type: 'criada',
@@ -5215,8 +5241,12 @@ app.post('/api/gmud/:protocol/relato', async (req, res) => {
     }
     const texto = String(req.body?.texto ?? '').trim().slice(0, 4000);
     if (texto === '') return res.status(400).json({ success: false, message: 'Relato vazio.' });
-    if (!(await getGmudRequest(protocol))) {
+    const gmudRelato = await getGmudRequest(protocol);
+    if (!gmudRelato) {
       return res.status(404).json({ success: false, message: 'GMUD não registrada na plataforma.' });
+    }
+    if (!(await gmudActorEhAutorOuComite(actor, gmudRelato))) {
+      return res.status(403).json({ success: false, message: 'Somente o autor da GMUD ou o Comitê podem registrar relato.' });
     }
     await logGmudEvent({ voalleProtocol: protocol, type: 'relato', actor: gmudActorName(actor) || gmudActorEmail(actor), payload: { texto } });
     return res.json({ success: true });
@@ -5232,6 +5262,16 @@ app.post('/api/gmud/:protocol/relato', async (req, res) => {
 /** E-mail de quem está agindo (perfil ou identidade da sessão). */
 function gmudActorEmail(actor) {
   return actor?.profile?.email || actor?.identity?.email || '';
+}
+
+/** Quem pode editar a GMUD e registrar relato nela: admin, quem aprova, o autor/solicitante ou o Comitê. */
+async function gmudActorEhAutorOuComite(actor, gmud) {
+  const perms = actor?.profile?.permissions ?? actor?.permissions ?? {};
+  if (perms.isAdmin === true || perms.canApproveGmud === true) return true;
+  const email = gmudActorEmail(actor);
+  if (ehAutorDaGmud(gmud, email)) return true;
+  const { members } = await getGmudCommittee();
+  return podeDecidirComoComite({ members, email, ...gmudCommitteeOpts(actor) });
 }
 
 /** Admin da plataforma decide como Comitê mesmo sem estar na lista. */
@@ -5691,6 +5731,9 @@ app.post('/api/gmud/approval', async (req, res) => {
             message: 'Somente o autor da GMUD ou o Comitê podem cancelá-la.',
           });
         }
+        // O autor só cancela com o protocolo aberto e a execução não iniciada; depois disso, é do Comitê.
+        const bloqueioAutor = motivoAutorNaoPodeCancelar(gmud);
+        if (bloqueioAutor) return res.status(409).json({ success: false, message: bloqueioAutor });
       }
     } else {
       actor = await requireSplittersPermission(req, 'canApproveGmud', 'Voce nao tem permissao para aprovar GMUDs.');
@@ -6498,23 +6541,29 @@ app.get('/api/gmud-clientes/ativos', async (_req, res) => {
   }
 });
 
+// Consultas de clientes impactados do formulário: limite por usuário e cache curto da lista (até 10 mil clientes).
+const gmudClientesEstimativaLimitador = createLimitador({ max: 120, janelaMs: 60_000 });
+const gmudClientesListaLimitador = createLimitador({ max: 30, janelaMs: 60_000 });
+const gmudClientesListaCache = createCacheCurto({ ttlMs: 60_000, maxEntradas: 20 });
+const MSG_LIMITE_CONSULTA_CLIENTES = 'Muitas consultas de clientes em pouco tempo. Aguarde um minuto e tente de novo.';
+
 // Estimativa de clientes impactados ENQUANTO o formulário é preenchido (a GMUD ainda não existe): recebe o
 // escopo (POP/Site, afunilamento e clientes escolhidos à mão) e conta quem seria afetado. Só leitura.
 app.post('/api/gmud/clientes-impactados/estimativa', async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para ver as GMUDs.');
-    const body = req.body ?? {};
-    const popSite = typeof body.popSite === 'string' ? body.popSite.trim() : '';
+    const actor = await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para ver as GMUDs.');
+    if (!gmudClientesEstimativaLimitador.tentar(gmudActorEmail(actor) || req.ip)) {
+      return res.status(429).json({ success: false, message: MSG_LIMITE_CONSULTA_CLIENTES });
+    }
+    const valido = validarEscopoClientes(req.body);
+    if (!valido.ok) return res.status(400).json({ success: false, message: valido.message });
+    const { popSite, escopoRotas, escopoSiteInteiro, clientesSemSplitter } = valido.escopo;
     if (popSite === '') return res.json({ success: true, data: { applicable: true, pronto: false } });
     const { clientsSource } = getGmudClientSync();
     const found = await clientsSource.listClients({
       popSite,
-      categoriaData: {
-        escopoRotas: Array.isArray(body.escopoRotas) ? body.escopoRotas : [],
-        // O formulário sempre informa: sem marcar "site inteiro", escolher só o POP/Site não impacta ninguém.
-        escopoSiteInteiro: body.escopoSiteInteiro === true,
-        clientesSemSplitter: Array.isArray(body.clientesSemSplitter) ? body.clientesSemSplitter : [],
-      },
+      // O formulário sempre informa: sem marcar "site inteiro", escolher só o POP/Site não impacta ninguém.
+      categoriaData: { escopoRotas, escopoSiteInteiro, clientesSemSplitter },
     });
     if (!found.ok) return res.json({ success: true, data: { applicable: true, pronto: false, erro: found.reason } });
     return res.json({
@@ -6540,20 +6589,27 @@ app.post('/api/gmud/clientes-impactados/estimativa', async (req, res) => {
 // Lista dos clientes impactados (popup do formulário): mesmo escopo da estimativa, mas devolve quem são.
 app.post('/api/gmud/clientes-impactados/lista', async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para ver as GMUDs.');
-    const body = req.body ?? {};
-    const popSite = typeof body.popSite === 'string' ? body.popSite.trim() : '';
+    const actor = await requireSplittersPermission(req, 'canViewGmud', 'Voce nao tem permissao para ver as GMUDs.');
+    if (!gmudClientesListaLimitador.tentar(gmudActorEmail(actor) || req.ip)) {
+      return res.status(429).json({ success: false, message: MSG_LIMITE_CONSULTA_CLIENTES });
+    }
+    const valido = validarEscopoClientes(req.body);
+    if (!valido.ok) return res.status(400).json({ success: false, message: valido.message });
+    const { popSite, escopoRotas, escopoSiteInteiro, clientesSemSplitter } = valido.escopo;
     if (popSite === '') return res.json({ success: true, data: { pronto: false, total: 0, truncado: false, clientes: [] } });
+    // Mesmo escopo repetido (reabrir o popup, paginar, outra aba) sai do cache curto, sem nova ida ao gateway.
+    const chave = chaveEscopoClientes(valido.escopo);
+    const emCache = gmudClientesListaCache.get(chave);
+    if (emCache) return res.json({ success: true, data: emCache });
     const { clientsSource } = getGmudClientSync();
     const found = await clientsSource.listClients({
       popSite,
-      categoriaData: {
-        escopoRotas: Array.isArray(body.escopoRotas) ? body.escopoRotas : [],
-        clientesSemSplitter: Array.isArray(body.clientesSemSplitter) ? body.clientesSemSplitter : [],
-      },
+      categoriaData: { escopoRotas, escopoSiteInteiro, clientesSemSplitter },
     });
     if (!found.ok) return res.json({ success: true, data: { pronto: false, total: 0, truncado: false, clientes: [], erro: found.reason } });
-    return res.json({ success: true, data: { pronto: true, ...serializeClientesLista(found.clients) } });
+    const data = { pronto: true, ...serializeClientesLista(found.clients) };
+    gmudClientesListaCache.set(chave, data);
+    return res.json({ success: true, data });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
     return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
