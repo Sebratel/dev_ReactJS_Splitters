@@ -496,3 +496,76 @@ export function GmudConfirmarAbertura({ form, onConfirmar, onCancelar }: { form:
     document.body,
   )
 }
+
+/**
+ * Aviso antes de abrir uma GMUD de Rede Externa sem nenhum cliente impactado (nem do site, nem ponto a ponto).
+ * Não bloqueia: há trabalho de rede que realmente não atinge cliente. O foco começa em "Voltar", para um Enter
+ * por engano não abrir nada.
+ */
+export function GmudConfirmarSemClientes({ onConfirmar, onCancelar }: { onConfirmar: () => void; onCancelar: () => void }) {
+  const tituloId = useId()
+  const textoId = useId()
+  const voltarRef = useRef<HTMLButtonElement>(null)
+  const confirmarRef = useRef<HTMLButtonElement>(null)
+  useEscapeKey(onCancelar)
+
+  useEffect(() => {
+    const anterior = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    voltarRef.current?.focus()
+    return () => anterior?.focus()
+  }, [])
+
+  return createPortal(
+    <div className="gmud-fade fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-neutral-900/50 backdrop-blur-sm" onClick={onCancelar} aria-hidden />
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={tituloId}
+        aria-describedby={textoId}
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') {
+            e.preventDefault()
+            const alvo = document.activeElement === confirmarRef.current ? voltarRef.current : confirmarRef.current
+            alvo?.focus()
+          }
+        }}
+        className="gmud-enter relative w-full max-w-md rounded-2xl border border-neutral-200/80 bg-surface-container-lowest p-6 shadow-2xl dark:border-white/15"
+      >
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-neutral-900" aria-hidden>
+            <AlertTriangle size={22} />
+          </span>
+          <div className="min-w-0">
+            <h2 id={tituloId} className="text-base font-bold text-on-surface">
+              Abrir a GMUD com 0 clientes afetados?
+            </h2>
+            <p id={textoId} className="mt-2 break-words text-sm text-on-surface">
+              Nenhum cliente foi selecionado: nem “Todo o POP/Site” nem clientes ponto a ponto. Se esta GMUD afeta clientes,
+              volte e escolha quem será impactado; senão, ninguém será avisado nem entrará no banner da URA.
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            ref={voltarRef}
+            type="button"
+            onClick={onCancelar}
+            className={cn('rounded-lg px-4 py-2 text-sm font-semibold text-on-surface ring-1 ring-neutral-300 transition-colors hover:bg-surface-container-low dark:ring-white/20', FOCO)}
+          >
+            Voltar e selecionar clientes
+          </button>
+          <button
+            ref={confirmarRef}
+            type="button"
+            onClick={onConfirmar}
+            className="rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-neutral-900 shadow-sm transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/60 focus-visible:ring-offset-2"
+          >
+            Abrir mesmo assim
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { GmudConfirmarAbertura, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
+import { GmudConfirmarAbertura, GmudConfirmarSemClientes, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
 import { GmudRevisaoTopo } from '@/features/gmud/ui/GmudRevisaoTopo'
 import { atencoesDoFormulario, numeroDeProtocolos, precisaConfirmarAbertura, textoDoBotaoAbrir } from '@/features/gmud/lib/gmudRevisao'
 import { wizardSteps } from '@/features/gmud/lib/gmudWizard'
@@ -350,5 +350,22 @@ describe('GmudRevisaoTopo', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Limpar tudo e começar do zero' }))
     await userEvent.click(screen.getByRole('button', { name: 'Sim, apagar' }))
     expect(onDescartar).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('aviso de GMUD sem clientes afetados', () => {
+  it('foco em Voltar, Voltar não abre e "Abrir mesmo assim" confirma', async () => {
+    const onConfirmar = vi.fn()
+    const onCancelar = vi.fn()
+    render(<GmudConfirmarSemClientes onConfirmar={onConfirmar} onCancelar={onCancelar} />)
+    expect(screen.getByRole('alertdialog', { name: 'Abrir a GMUD com 0 clientes afetados?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Voltar e selecionar clientes' })).toHaveFocus()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar e selecionar clientes' }))
+    expect(onCancelar).toHaveBeenCalledTimes(1)
+    expect(onConfirmar).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir mesmo assim' }))
+    expect(onConfirmar).toHaveBeenCalledTimes(1)
   })
 })

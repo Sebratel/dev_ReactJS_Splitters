@@ -69,7 +69,7 @@ import {
 import { fetchGmudConfigLists, type GmudConfigItem } from '@/features/gmud/api/gmudConfigLists'
 import { useGmudClientImpactEstimate } from '@/features/gmud/hooks/useGmudClients'
 import { GmudJanelaField } from '@/features/gmud/ui/GmudJanelaField'
-import { GmudConfirmarAbertura, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
+import { GmudConfirmarAbertura, GmudConfirmarSemClientes, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
 import { atencoesDoFormulario, numeroDeProtocolos, precisaConfirmarAbertura, textoDoBotaoAbrir } from '@/features/gmud/lib/gmudRevisao'
 import { cn } from '@/shared/lib/utils'
 import { showGmudError } from '@/features/gmud/lib/gmudFeedback'
@@ -1017,7 +1017,8 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
 
   // [Revisão, item 7] Emergencial e Pré-aprovada com repetição pedem confirmação antes de abrir.
   const [confirmandoAbertura, setConfirmandoAbertura] = useState(false)
-  const handleSubmit = (confirmado = false) => {
+  const [confirmandoSemClientes, setConfirmandoSemClientes] = useState(false)
+  const handleSubmit = (confirmado = false, semClientesOk = false) => {
     const miss = validateGmudForm(
       form,
       form.categoria === 'sistemas_internos' ? siData : null,
@@ -1032,6 +1033,11 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
         message: 'Ajuste os pontos abaixo e envie novamente.',
         items: miss,
       })
+      return
+    }
+    // Rede Externa sem nenhum cliente (nem do site, nem ponto a ponto): avisa antes de abrir. Só com a estimativa pronta.
+    if (!semClientesOk && form.categoria === 'rede_externa' && estimativaMascara.data?.pronto && (estimativaMascara.data.total ?? 0) === 0) {
+      setConfirmandoSemClientes(true)
       return
     }
     if (!edicao && !confirmado && precisaConfirmarAbertura(form.tipo, protocolosAAbrir)) {
@@ -1310,7 +1316,17 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
             onCancelar={() => setConfirmandoAbertura(false)}
             onConfirmar={() => {
               setConfirmandoAbertura(false)
-              handleSubmit(true)
+              handleSubmit(true, true)
+            }}
+          />
+        ) : null}
+
+        {confirmandoSemClientes ? (
+          <GmudConfirmarSemClientes
+            onCancelar={() => setConfirmandoSemClientes(false)}
+            onConfirmar={() => {
+              setConfirmandoSemClientes(false)
+              handleSubmit(false, true)
             }}
           />
         ) : null}
