@@ -9,7 +9,7 @@
   canViewGmud: boolean
   /** Aprovar/negar GMUD no Comitê (depende de ver GMUD). Liberado individualmente pelo admin. */
   canApproveGmud: boolean
-  /** Gerenciar listas configuráveis do módulo GMUD (setores, equipes, sistemas, etc.). */
+  /** Tela de Configurações da GMUD (listas, aprovadores por área, Comitê), sem ser admin. Liberado individualmente; depende de ver GMUD. */
   canConfigureGmud: boolean
   /** Abrir GMUD do tipo Pré-aprovada (não passa por aprovação). Liberado individualmente pelo admin; depende de ver GMUD. */
   canOpenGmudPreAprovada: boolean

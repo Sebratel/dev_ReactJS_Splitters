@@ -2,8 +2,8 @@
  * Regras puras do Comitê da GMUD (sem banco, sem rede) — testáveis isoladamente.
  *
  * Quem decide a aprovação final é quem está na lista "Comitê" das Configurações da GMUD
- * (gerida pelo admin). Basta UM membro decidir. Lista vazia = ninguém decide: a GMUD segue
- * pendente de aprovação do Comitê (não cai de volta para "qualquer um com canApproveGmud").
+ * (gerida pelo admin), ou um admin da plataforma. Basta UM decidir. Lista vazia = só o admin decide
+ * (não cai de volta para "qualquer um com canApproveGmud").
  */
 
 /** list_key e rótulo do item fixo que agrupa os membros em gmud_config_lists/gmud_team_approvers. */
@@ -40,6 +40,14 @@ export function assertCommitteeMember(members, email) {
   if (!isCommitteeMember(list, email)) {
     throw forbidden('Somente membros do Comitê podem decidir sobre a GMUD.');
   }
+}
+
+/**
+ * Pode decidir como Comitê (aprovar/negar a GMUD e aprovar em nome de área)? Membro da lista do
+ * Comitê ou admin da plataforma. Lista vazia continua sem membro, mas o admin decide.
+ */
+export function podeDecidirComoComite({ members, email, isAdmin } = {}) {
+  return isAdmin === true || isCommitteeMember(members, email);
 }
 
 /**

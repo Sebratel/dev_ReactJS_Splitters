@@ -113,6 +113,12 @@ export type ModernLoginScreenProps = {
   domainPill: string | null
   emailsWhitelistLabel: string | null
   authSuccess?: boolean
+  /** Endereço do Hub Apps: mostra "Entrar pelo Hub Apps" (HUB_ONLY ligado ou tela dentro do Hub). */
+  hubUrl?: string | null
+  /** HUB_ONLY ligado: o cartão só aponta para o Hub (sem login direto, sem exceção). */
+  hubOnly?: boolean
+  /** Dentro do iframe do Hub o login do Google não funciona (popup/redirect): esconde o botão. */
+  hideGoogleSignIn?: boolean
 }
 
 export function ModernLoginScreen({
@@ -123,11 +129,15 @@ export function ModernLoginScreen({
   onGoogleSignIn,
   domainPill,
   emailsWhitelistLabel,
+  hubUrl = null,
+  hubOnly = false,
+  hideGoogleSignIn = false,
 }: ModernLoginScreenProps) {
   const busy = submitting || authBusy
   const displayError = localError ?? storeError
   const [showHelp, setShowHelp] = useState(false)
   const domainText = domainPill ?? emailsWhitelistLabel
+  const showGoogleSignIn = !hideGoogleSignIn && !hubOnly
 
   return (
     <div
@@ -227,13 +237,21 @@ export function ModernLoginScreen({
             {/* Título */}
             <div className="text-center">
               <h2 className="text-[1.75rem] font-black leading-tight tracking-tight text-[#1a0f00]">
-                Acessar plataforma
+                {hubOnly ? 'Acesse pelo Hub Apps' : 'Acessar plataforma'}
               </h2>
-              <p className="mt-2 text-sm leading-snug text-[#7a6a55]">
-                Acesso com conta Google para controle de
-                <br />
-                permissões por módulo.
-              </p>
+              {hubOnly ? (
+                <p className="mt-2 text-sm leading-snug text-[#7a6a55]">
+                  O Monitoramento de Splitters abre
+                  <br />
+                  somente pelo Hub Apps.
+                </p>
+              ) : (
+                <p className="mt-2 text-sm leading-snug text-[#7a6a55]">
+                  Acesso com conta Google para controle de
+                  <br />
+                  permissões por módulo.
+                </p>
+              )}
             </div>
 
             {/* Cartão de domínio */}
@@ -273,28 +291,52 @@ export function ModernLoginScreen({
               </div>
             ) : null}
 
-            {/* CTA Google */}
-            <button
-              type="button"
-              onClick={() => void onGoogleSignIn()}
-              disabled={busy}
-              aria-busy={busy}
-              className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl text-sm font-bold text-[#1a0f00] transition-all active:scale-[0.98] disabled:opacity-60"
-              style={{
-                background: AMBER,
-                boxShadow: '0 4px 18px rgba(255,176,0,0.45), 0 1px 4px rgba(0,0,0,0.12)',
-              }}
-            >
-              {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <GoogleMark />}
-              {busy ? 'Autenticando…' : 'Entrar com Google'}
-            </button>
+            {/* CTA Hub Apps — `_top` sai do iframe quando a tela está dentro do Hub */}
+            {hubUrl ? (
+              <a
+                href={hubUrl}
+                target="_top"
+                rel="noopener"
+                className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl text-sm font-bold text-[#1a0f00] transition-all active:scale-[0.98]"
+                style={{
+                  background: AMBER,
+                  boxShadow: '0 4px 18px rgba(255,176,0,0.45), 0 1px 4px rgba(0,0,0,0.12)',
+                }}
+              >
+                {hubOnly ? 'Abrir o Hub Apps' : 'Entrar pelo Hub Apps'}
+              </a>
+            ) : null}
 
-            {/* Divisor "ou" */}
-            <div className="flex w-full items-center gap-3">
-              <div className="h-px flex-1 bg-[#d8cfc0]" />
-              <span className="text-[11px] font-semibold tracking-widest text-[#a0917d]">ou</span>
-              <div className="h-px flex-1 bg-[#d8cfc0]" />
-            </div>
+            {/* CTA Google (com o Hub em destaque, vira a rota de emergência) */}
+            {showGoogleSignIn ? (
+              <button
+                type="button"
+                onClick={() => void onGoogleSignIn()}
+                disabled={busy}
+                aria-busy={busy}
+                className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl text-sm font-bold text-[#1a0f00] transition-all active:scale-[0.98] disabled:opacity-60"
+                style={
+                  hubUrl
+                    ? { background: '#ffffff', boxShadow: '0 1px 4px rgba(0,0,0,0.12)' }
+                    : {
+                        background: AMBER,
+                        boxShadow: '0 4px 18px rgba(255,176,0,0.45), 0 1px 4px rgba(0,0,0,0.12)',
+                      }
+                }
+              >
+                {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <GoogleMark />}
+                {busy ? 'Autenticando…' : 'Entrar com Google'}
+              </button>
+            ) : null}
+
+            {/* Divisor "ou" (só faz sentido com o botão do Google na tela) */}
+            {showGoogleSignIn ? (
+              <div className="flex w-full items-center gap-3">
+                <div className="h-px flex-1 bg-[#d8cfc0]" />
+                <span className="text-[11px] font-semibold tracking-widest text-[#a0917d]">ou</span>
+                <div className="h-px flex-1 bg-[#d8cfc0]" />
+              </div>
+            ) : null}
 
             {/* Ajuda / suporte (o app é Google-only; sem login por e-mail/senha) */}
             <button
@@ -308,7 +350,16 @@ export function ModernLoginScreen({
             </button>
             {showHelp ? (
               <div className="w-full animate-in fade-in slide-in-from-top-2 rounded-xl bg-white/70 px-4 py-3 text-center text-xs leading-relaxed text-[#7a6a55] ring-1 ring-[#d8cfc0] duration-200">
-                O acesso é exclusivo por <span className="font-semibold text-[#1a0f00]">conta Google</span>{' '}
+                {hubOnly ? (
+                  <>
+                    O acesso é exclusivo pelo <span className="font-semibold text-[#1a0f00]">Hub Apps</span>, com a
+                    conta Google{' '}
+                  </>
+                ) : (
+                  <>
+                    O acesso é exclusivo por <span className="font-semibold text-[#1a0f00]">conta Google</span>{' '}
+                  </>
+                )}
                 {domainText ? (
                   <>
                     do domínio <span className="font-semibold text-[#1a0f00]">{domainText}</span>.

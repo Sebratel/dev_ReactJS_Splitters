@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useEscapeKey } from '@/features/gmud/hooks/useEscapeKey'
 import { useMutation } from '@tanstack/react-query'
 import { Loader2, MessageSquarePlus, X } from 'lucide-react'
-import { sendGmudReport } from '@/features/gmud/api/gmudAgenda'
+import { registrarRelatoGmud, sendGmudReport } from '@/features/gmud/api/gmudAgenda'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
 import { cn } from '@/shared/lib/utils'
 import { showGmudError } from '@/features/gmud/lib/gmudFeedback'
@@ -52,6 +52,7 @@ export function GmudReportModal({
         incidentStatusId: incidentStatusId ?? 1,
         description: buildGmudReportDescription(text, currentUser),
       })
+      await registrarRelatoGmud(protocol, text.trim())
     },
     onSuccess: () => onSent(),
   })

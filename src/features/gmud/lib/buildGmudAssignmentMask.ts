@@ -5,7 +5,7 @@ import {
   type GmudSistemasInternosData,
   type GmudSistemasExternosData,
 } from '@/features/gmud/model/gmudForm'
-import { formatEscopoRotas } from '@/features/gmud/model/gmudEscopoRede'
+import { abrangenciaTexto } from '@/features/gmud/model/gmudEscopoRede'
 import { composeClientesTexto } from '@/features/gmud/model/gmudClientesSemSplitter'
 
 /** 'yyyy-mm-dd' → 'dd/mm/yyyy'. */
@@ -152,7 +152,7 @@ function buildGmudDescriptionRedeExterna(form: GmudFormState, impacto?: GmudImpa
   const out: string[] = []
 
   out.push(tituloRelato(form, form.popSite))
-  pushResumo(out, form, formatEscopoRotas(form.escopoRotas))
+  pushResumo(out, form, abrangenciaTexto(form))
   const clientes = linhaClientesImpactados(impacto)
   if (clientes) out.push(clientes)
 

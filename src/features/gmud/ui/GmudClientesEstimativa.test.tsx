@@ -11,7 +11,7 @@ vi.mock('@/features/gmud/hooks/useGmudClients', () => ({
 
 import { GmudClientesEstimativa } from '@/features/gmud/ui/GmudClientesEstimativa'
 
-const escopo = { popSite: 'POP Centro', escopoRotas: [], clientesSemSplitter: [] }
+const escopo = { popSite: 'POP Centro', escopoRotas: [], escopoSiteInteiro: false, clientesSemSplitter: [] }
 
 describe('GmudClientesEstimativa', () => {
   beforeEach(() => {

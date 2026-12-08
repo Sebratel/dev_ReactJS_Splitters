@@ -43,6 +43,7 @@ function SwitchRow({
       <button
         type="button"
         role="switch"
+        aria-label={title}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => !disabled && onCheckedChange(!checked)}
@@ -111,6 +112,7 @@ export function UserEditDrawer({
 
   const canOpenMassivaDisabled = !permissions.canViewMassiva
   const canApproveGmudDisabled = !permissions.canViewGmud
+  const canConfigureGmudDisabled = !permissions.canViewGmud
   const canOpenGmudPreAprovadaDisabled = !permissions.canViewGmud
 
   return (
@@ -234,6 +236,7 @@ export function UserEditDrawer({
                 patchPermissions({
                   canViewGmud: v,
                   canApproveGmud: v ? permissions.canApproveGmud : false,
+                  canConfigureGmud: v ? permissions.canConfigureGmud : false,
                   canOpenGmudPreAprovada: v ? permissions.canOpenGmudPreAprovada : false,
                 })
               }
@@ -244,6 +247,13 @@ export function UserEditDrawer({
               checked={permissions.canApproveGmud}
               disabled={pending || canApproveGmudDisabled}
               onCheckedChange={(v) => patchPermissions({ canApproveGmud: v })}
+            />
+            <SwitchRow
+              title="Configurar GMUD"
+              description="Libera a tela de Configurações da GMUD (listas, aprovadores por área e membros do Comitê) sem tornar a pessoa administradora da plataforma (depende de ver GMUD)."
+              checked={permissions.canConfigureGmud}
+              disabled={pending || canConfigureGmudDisabled}
+              onCheckedChange={(v) => patchPermissions({ canConfigureGmud: v })}
             />
             <SwitchRow
               title="Abrir GMUD pré-aprovada"

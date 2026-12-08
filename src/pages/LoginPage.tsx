@@ -5,6 +5,7 @@ import {
   parseLoginBackgroundVariant,
 } from '@/features/access/ui/login/ModernLoginScreen'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
+import { fetchAuthConfig, getHubSsoError, isInsideIframe } from '@/features/session/lib/hubSso'
 import { env, isFirebaseAuthConfigured } from '@/shared/config/env'
 
 function loginBackgroundFromEnv(): string {
@@ -24,6 +25,19 @@ export function LoginPage() {
 
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  // null = config ainda não chegou: nenhum botão de login aparece até saber se é HUB_ONLY.
+  const [hubOnly, setHubOnly] = useState<boolean | null>(null)
+  const embedded = useMemo(() => isInsideIframe(), [])
+
+  useEffect(() => {
+    let cancelled = false
+    void fetchAuthConfig().then((c) => {
+      if (!cancelled) setHubOnly(c.hubOnly)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const bgVariant = useMemo(() => {
     const fromQuery = searchParams.get('bg')
@@ -90,12 +104,15 @@ export function LoginPage() {
       backgroundVariant={bgVariant}
       submitting={submitting}
       authBusy={status === 'loading'}
-      localError={localError}
+      localError={localError ?? getHubSsoError()}
       storeError={error}
       onGoogleSignIn={handleGoogleSignIn}
       domainPill={domainPill}
       emailsWhitelistLabel={emailsWhitelistLabel}
       authSuccess={status === 'authenticated'}
+      hubUrl={hubOnly === true || embedded ? env.hubOrigin : null}
+      hubOnly={hubOnly === true}
+      hideGoogleSignIn={embedded || hubOnly !== false}
     />
   )
 }

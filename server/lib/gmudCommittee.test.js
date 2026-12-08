@@ -7,6 +7,7 @@ import {
   isCommitteeMember,
   isGmudAprovadaFinal,
   normalizeEmail,
+  podeDecidirComoComite,
 } from './gmudCommittee.js';
 
 test('isGmudAprovadaFinal exige Comitê aprovado E áreas aprovadas (ou não aplicáveis)', () => {
@@ -68,4 +69,15 @@ test('changesCommitteeDecision só é verdadeiro quando há statusComite informa
   assert.equal(changesCommitteeDecision(undefined), false);
   assert.equal(changesCommitteeDecision(null), false);
   assert.equal(changesCommitteeDecision('  '), false);
+});
+
+test('podeDecidirComoComite: membro da lista ou admin', () => {
+  const members = [{ userEmail: 'ana@x.com' }];
+  assert.equal(podeDecidirComoComite({ members, email: 'ANA@x.com' }), true);
+  assert.equal(podeDecidirComoComite({ members, email: 'bia@x.com' }), false);
+  assert.equal(podeDecidirComoComite({ members, email: 'bia@x.com', isAdmin: true }), true);
+  // Lista vazia: só o admin decide.
+  assert.equal(podeDecidirComoComite({ members: [], email: 'ana@x.com' }), false);
+  assert.equal(podeDecidirComoComite({ members: [], email: 'ana@x.com', isAdmin: true }), true);
+  assert.equal(podeDecidirComoComite(), false);
 });
