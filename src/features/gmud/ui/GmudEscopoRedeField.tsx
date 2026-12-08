@@ -129,7 +129,7 @@ export function GmudEscopoRedeField({
     editorUi = (
       <div className="rounded-xl border border-neutral-200/90 bg-surface-container-low/40 p-3 dark:border-white/10">
         <label className="block">
-          <span className={LABEL}>Ponto de acesso (OLT)</span>
+          <span className={LABEL}>Ponto de acesso</span>
           <select
             className={SELECT}
             value={editor.apCode}
