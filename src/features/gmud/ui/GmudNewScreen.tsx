@@ -1062,7 +1062,12 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
   // Total de clientes impactados que entra na máscara do protocolo. Só consulta na Revisão (reaproveita o cache
   // da estimativa do formulário) e só em Rede Externa; sem estimativa pronta, a linha simplesmente não aparece.
   const estimativaMascara = useGmudClientImpactEstimate(
-    { popSite: form.popSite, escopoRotas: form.escopoRotas, clientesSemSplitter: form.clientesSemSplitter },
+    {
+      popSite: form.popSite,
+      escopoRotas: form.escopoRotas,
+      escopoSiteInteiro: form.escopoSiteInteiro,
+      clientesSemSplitter: form.clientesSemSplitter,
+    },
     form.categoria === 'rede_externa' && etapa === ultimaEtapa,
   )
   const impactoMascara: GmudImpactoClientes | null =
