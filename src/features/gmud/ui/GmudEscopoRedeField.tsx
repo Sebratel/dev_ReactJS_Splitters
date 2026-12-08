@@ -35,16 +35,21 @@ function Chip({ on, onClick, children, className }: { on: boolean; onClick: () =
 
 /**
  * Abrangência opcional da GMUD dentro do POP/Site, em várias rotas (ponto de acesso → slot → PON → splitter),
- * como na massiva: as rotas já escolhidas ficam no topo; abaixo, o editor monta a próxima. Sem rotas, vale o site inteiro.
+ * como na massiva: as rotas já escolhidas ficam no topo; abaixo, o editor monta a próxima. Só o POP/Site, sem rotas,
+ * não impacta nenhum cliente da rede: para avisar o site todo é preciso marcar "Todo o POP/Site".
  */
 export function GmudEscopoRedeField({
   popSite,
   value,
   onChange,
+  siteInteiro,
+  onSiteInteiro,
 }: {
   popSite: string
   value: GmudEscopoRede[]
   onChange: (next: GmudEscopoRede[]) => void
+  siteInteiro: boolean
+  onSiteInteiro: (next: boolean) => void
 }) {
   const site = popSite.trim()
   const routesQuery = useQuery({
@@ -81,6 +86,8 @@ export function GmudEscopoRedeField({
     } else if (!value.some((r) => escopoRotaKey(r) === escopoRotaKey(rota))) {
       onChange([...value, rota])
     }
+    // Escolher uma rota é restringir: deixa de valer o site inteiro.
+    if (siteInteiro) onSiteInteiro(false)
     limparEditor()
   }
   const editar = (i: number) => {
@@ -115,14 +122,14 @@ export function GmudEscopoRedeField({
       </p>
     )
   } else if (routesQuery.isError) {
-    editorUi = <p className="text-xs text-red-600 dark:text-red-400">Não foi possível carregar as rotas da rede. A GMUD valerá para o site inteiro.</p>
+    editorUi = <p className="text-xs text-red-600 dark:text-red-400">Não foi possível carregar as rotas da rede. Se a GMUD vale para o site todo, marque “Todo o POP/Site”.</p>
   } else if (siteRows.length === 0) {
-    editorUi = <p className="text-xs text-on-surface-variant">Não há rotas cadastradas para o site “{site}”. A GMUD valerá para o site inteiro.</p>
+    editorUi = <p className="text-xs text-on-surface-variant">Não há rotas cadastradas para o site “{site}”. Se a GMUD vale para o site todo, marque “Todo o POP/Site”.</p>
   } else {
     editorUi = (
       <div className="rounded-xl border border-neutral-200/90 bg-surface-container-low/40 p-3 dark:border-white/10">
         <label className="block">
-          <span className={LABEL}>Ponto de acesso (OLT)</span>
+          <span className={LABEL}>Ponto de acesso</span>
           <select
             className={SELECT}
             value={editor.apCode}
@@ -308,20 +315,36 @@ export function GmudEscopoRedeField({
   return (
     <div className="rounded-2xl border border-neutral-200/90 bg-surface-container-lowest p-4 dark:border-white/10 sm:col-span-2 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-bold text-on-surface">Abrangência na rede (opcional)</p>
+        <p className="text-sm font-bold text-on-surface">Abrangência na rede</p>
         <span className="flex-1" />
         <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-[11px] font-semibold text-on-surface-variant">
           {value.length} rota{value.length === 1 ? '' : 's'}
         </span>
       </div>
       <p className="mb-3 mt-0.5 text-xs text-on-surface-variant">
-        Monte uma rota e clique em Adicionar; repita para outras OLTs ou placas. Sem nenhuma rota, vale para o POP/Site inteiro e todos os clientes corporativos dele são avisados.
+        Monte uma rota e clique em Adicionar; repita para outras OLTs ou placas. Escolher só o POP/Site não impacta nenhum cliente: sem rota, só são avisados os clientes ponto a ponto e de fibra apagada que você escolher.
       </p>
 
       {value.length === 0 ? (
-        <p className="mb-3 rounded-lg border border-dashed border-neutral-300 px-3 py-3 text-center text-xs text-on-surface-variant dark:border-white/15">
-          Nenhuma rota: a GMUD vale para o site inteiro.
-        </p>
+        <div className="mb-3 space-y-2">
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-neutral-200/90 px-3 py-2 text-sm dark:border-white/10">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+              checked={siteInteiro}
+              onChange={(e) => onSiteInteiro(e.target.checked)}
+            />
+            <span>
+              <span className="font-semibold text-on-surface">Todo o POP/Site</span>
+              <span className="block text-xs text-on-surface-variant">Marque só se a mudança afeta o site inteiro: todos os clientes dele serão avisados.</span>
+            </span>
+          </label>
+          <p className="rounded-lg border border-dashed border-neutral-300 px-3 py-3 text-center text-xs text-on-surface-variant dark:border-white/15">
+            {siteInteiro
+              ? 'Todo o POP/Site: todos os clientes do site serão impactados.'
+              : 'Nenhuma rota escolhida: nenhum cliente da rede é impactado.'}
+          </p>
+        </div>
       ) : (
         <ul className="mb-3 space-y-1.5" aria-label="Abrangência escolhida">
           {value.map((r, i) => (

@@ -4,6 +4,7 @@ import {
   estimateGmudClientImpact,
   fetchGmudActiveClients,
   fetchGmudClientImpact,
+  fetchGmudImpactedClients,
   type GmudActiveClient,
 } from '@/features/gmud/api/gmudClients'
 
@@ -22,17 +23,32 @@ export function useGmudClientImpact(protocol: number, enabled = true) {
  * (já "assentado" por quem chama, com debounce), então cada mudança de escopo refaz a conta.
  */
 export function useGmudClientImpactEstimate(
-  input: { popSite: string; escopoRotas: unknown[]; clientesSemSplitter: unknown[] },
+  input: { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] },
   enabled = true,
 ) {
   const popSite = input.popSite.trim()
   return useQuery({
-    queryKey: ['gmud', 'client-impact-estimate', popSite, JSON.stringify(input.escopoRotas), JSON.stringify(input.clientesSemSplitter)],
+    queryKey: ['gmud', 'client-impact-estimate', popSite, JSON.stringify(input.escopoRotas), input.escopoSiteInteiro, JSON.stringify(input.clientesSemSplitter)],
     queryFn: ({ signal }) => estimateGmudClientImpact({ ...input, popSite }, signal),
     enabled: enabled && popSite !== '',
     staleTime: 60_000,
     retry: false,
     placeholderData: (previous) => previous,
+  })
+}
+
+/** Lista de quem seria impactado pelo escopo; só busca quando o popup está aberto (`enabled`). */
+export function useGmudImpactedClients(
+  input: { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] },
+  enabled: boolean,
+) {
+  const popSite = input.popSite.trim()
+  return useQuery({
+    queryKey: ['gmud', 'client-impact-list', popSite, JSON.stringify(input.escopoRotas), input.escopoSiteInteiro, JSON.stringify(input.clientesSemSplitter)],
+    queryFn: ({ signal }) => fetchGmudImpactedClients({ ...input, popSite }, signal),
+    enabled: enabled && popSite !== '',
+    staleTime: 60_000,
+    retry: false,
   })
 }
 

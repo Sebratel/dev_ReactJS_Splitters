@@ -36,6 +36,8 @@ const EVENT_LABEL: Record<string, { title: string; tone: TimelineTone }> = {
   cancelamento_elleven_falhou: { title: 'Cancelamento no Elleven não concluído', tone: 'danger' },
   cor_lista_enviada: { title: 'Lista de clientes enviada ao COR', tone: 'primary' },
   cor_lembrete_enviado: { title: 'Lembrete da lista de clientes enviado ao COR', tone: 'neutral' },
+  editada: { title: 'GMUD editada', tone: 'warning' },
+  relato: { title: 'Relato registrado no protocolo', tone: 'primary' },
 }
 
 function isWindow(value: unknown): value is GmudWindow {
@@ -66,6 +68,14 @@ function detailFor(e: EventLike): string | null {
   if (e.type === 'area_aprovada_comite') return p.area ? String(p.area) : null
   if (e.type === 'cancelamento_elleven_falhou') return p.motivo ? String(p.motivo) : 'Cancele o protocolo manualmente.'
   if (e.type === 'criada' && p.tipo) return String(p.tipo)
+  if (e.type === 'editada') {
+    const campos = Array.isArray(p.campos) ? p.campos.map(String).filter((c) => c !== '') : []
+    return campos.length > 0 ? `Alterou: ${campos.join(', ')}` : 'Salva sem alterar campos'
+  }
+  if (e.type === 'relato') {
+    const texto = typeof p.texto === 'string' ? p.texto.trim() : ''
+    return texto === '' ? null : texto.length > 400 ? `${texto.slice(0, 399)}…` : texto
+  }
   if ((e.type === 'anexo_adicionado' || e.type === 'anexo_removido') && p.filename) {
     return String(p.filename)
   }

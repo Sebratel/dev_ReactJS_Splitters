@@ -35,10 +35,13 @@ const COMITE_CHOICES: { value: GmudStatusComite; label: string; cls: string }[] 
 
 export function GmudApprovalModal({
   gmud,
+  areasPendentes = [],
   onClose,
   onSaved,
 }: {
   gmud: GmudListItem
+  /** Áreas que ainda não responderam: o Comitê aprovando, elas são aprovadas junto. */
+  areasPendentes?: string[]
   onClose: () => void
   onSaved: () => void
 }) {
@@ -170,6 +173,13 @@ export function GmudApprovalModal({
                 </button>
               ))}
             </div>
+            {statusComite === 'aprovada' && areasPendentes.length > 0 ? (
+              <p className="mt-2 rounded-md bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                {areasPendentes.length === 1 ? 'A área ' : 'As áreas '}
+                <span className="font-semibold">{areasPendentes.join(', ')}</span>
+                {areasPendentes.length === 1 ? ' ainda não respondeu e será aprovada' : ' ainda não responderam e serão aprovadas'} junto.
+              </p>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

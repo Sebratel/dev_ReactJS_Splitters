@@ -39,6 +39,11 @@ export function gmudPodeAvaliar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'
   return g.extra != null && !gmudComiteDecidido(g) && !gmudEncerrada(g)
 }
 
+/** Mostra o botão "Editar": GMUD da plataforma, Comitê ainda sem decidir e protocolo aberto. */
+export function gmudPodeEditar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'>): boolean {
+  return g.extra != null && !gmudComiteDecidido(g) && !gmudEncerrada(g)
+}
+
 /** Mostra o botão "Concluir": aprovada pelo Comitê e pelas áreas, e protocolo aberto. */
 export function gmudPodeConcluir(g: Pick<GmudListItem, 'extra' | 'conclusionDate'> & { status?: string | null }): boolean {
   return isGmudDisponivel(g.extra?.statusComite, g.extra?.statusAreas) && !gmudEncerrada(g)
@@ -47,6 +52,11 @@ export function gmudPodeConcluir(g: Pick<GmudListItem, 'extra' | 'conclusionDate
 /** Mostra o botão "Cancelar": GMUD da plataforma com protocolo aberto (inclusive pendente). */
 export function gmudPodeCancelar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'> & { status?: string | null }): boolean {
   return g.extra != null && !gmudEncerrada(g)
+}
+
+/** O AUTOR só cancela antes da execução começar; em execução, só o Comitê (ou quem aprova) cancela. */
+export function gmudAutorPodeCancelar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'> & { status?: string | null }): boolean {
+  return gmudPodeCancelar(g) && g.extra?.statusExec !== 'em_execucao'
 }
 
 /** Rótulo do motivo de encerramento, quando houver. */
@@ -61,4 +71,17 @@ export function gmudEncerramentoLabel(g: Pick<GmudListItem, 'extra'>): string | 
     default:
       return null
   }
+}
+
+/** O e-mail é de quem abriu a GMUD ou do solicitante — esse autor pode cancelar a própria GMUD. */
+export function gmudEhAutor(
+  request: { createdByEmail?: string | null; solicitanteEmail?: string | null } | null | undefined,
+  email: string | null | undefined,
+): boolean {
+  const quem = (email ?? '').trim().toLowerCase()
+  if (quem === '' || !request) return false
+  return (
+    (request.createdByEmail ?? '').trim().toLowerCase() === quem ||
+    (request.solicitanteEmail ?? '').trim().toLowerCase() === quem
+  )
 }

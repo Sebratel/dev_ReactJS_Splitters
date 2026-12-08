@@ -1,14 +1,15 @@
 import mysql from 'mysql2/promise';
 import { instrumentMysqlPool } from './lib/mysqlPoolObservability.js';
-import { formatEscopoRotas, normalizeEscopoRotas } from './lib/gmudEscopoRede.js';
-import { composeClientesTexto } from './lib/gmudClientesSemSplitter.js';
+import { normalizeEscopoRotas } from './lib/gmudEscopoRede.js';
 import { parseValorInvestido } from './lib/gmudMoney.js';
+import { motivoSemEdicao } from './lib/gmudEdicao.js';
 import {
   AREA_STATUS,
+  MOTIVO_APROVADA_COM_COMITE,
   computeAreasStatus,
   generateApprovalToken,
-  hashApprovalToken,
-  isValidApprovalTokenShape,
+  podeDecidirPelaArea,
+  validarDecisaoArea,
 } from './lib/gmudAreaApproval.js';
 import {
   APROVADA_FINAL_SQL,
@@ -69,6 +70,8 @@ export const GMUD_EVENT_TYPES = new Set([
   'cancelamento_elleven_falhou',
   'cor_lista_enviada',
   'cor_lembrete_enviado',
+  'editada',
+  'relato',
 ]);
 
 let dataPool = null;
@@ -395,10 +398,8 @@ export function minDataProgramada(now = new Date()) {
   return base.toISOString().slice(0, 10);
 }
 
-export async function createGmudRequest(input) {
-  await ensureTable();
-  const pool = getMysqlPool();
-
+/** Linha da tabela de GMUD a partir do formulário (usada na criação e na edição). */
+function gmudRowFromInput(input) {
   const protocol = normalizePositiveInt(input.voalleProtocol);
   const row = {
     voalle_protocol: protocol,
@@ -434,20 +435,102 @@ export async function createGmudRequest(input) {
     valor_investido: parseValorInvestido(input.valorInvestido),
     created_by_email: toCleanString(input.createdByEmail) || null,
   };
-
   const cols = Object.keys(row);
-  const placeholders = cols.map(() => '?').join(', ');
   // UPSERT pelo protocolo (reenvio do mesmo protocolo atualiza os campos, não duplica).
   const updates = cols
     .filter((c) => c !== 'voalle_protocol')
     // assignment_id: não sobrescreve um valor já existente com null (re-create sem o id).
     .map((c) => (c === 'assignment_id' ? `${c} = COALESCE(VALUES(${c}), ${c})` : `${c} = VALUES(${c})`))
     .join(', ');
-  const sql = `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${placeholders})
+  const sql = `INSERT INTO ${TABLE} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})
                ${protocol ? `ON DUPLICATE KEY UPDATE ${updates}` : ''}`;
-  const [result] = await pool.query(sql, cols.map((c) => row[c]));
+  return { protocol, sql, values: cols.map((c) => row[c]) };
+}
+
+export async function createGmudRequest(input) {
+  await ensureTable();
+  const pool = getMysqlPool();
+  const { protocol, sql, values } = gmudRowFromInput(input);
+  const [result] = await pool.query(sql, values);
   const insertedId = result.insertId || null;
   return { id: insertedId, voalleProtocol: protocol };
+}
+
+/**
+ * Edição da GMUD, atômica com a decisão do Comitê: trava a linha, confere que o Comitê ainda não decidiu e o
+ * protocolo está aberto, regrava os campos e sincroniza as aprovações de área no MESMO commit. Se o Comitê
+ * decidir antes, a edição falha com 409 (e nada é gravado).
+ *
+ * `areas` = áreas que a GMUD exige agora (`resolveAreasWithApprovers`). Áreas novas ganham pedido de aprovação;
+ * pedidos pendentes de áreas que saíram são removidos; decisões já tomadas são preservadas.
+ * Devolve as aprovações criadas (para avisar só quem entrou) e as áreas removidas.
+ */
+export async function editGmudRequest(input, { areas = [], ttlDays = 30 } = {}) {
+  await ensureTable();
+  const { protocol, sql, values } = gmudRowFromInput(input);
+  if (!protocol) throw buildError('Protocolo inválido.', 400);
+  const conn = await getMysqlPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [locked] = await conn.query(
+      `SELECT status_comite, elleven_encerrado_em FROM ${TABLE} WHERE voalle_protocol = ? FOR UPDATE`,
+      [protocol],
+    );
+    const atual = locked[0]
+      ? { statusComite: locked[0].status_comite, ellevenEncerradoEm: locked[0].elleven_encerrado_em }
+      : null;
+    const bloqueio = motivoSemEdicao(atual);
+    if (bloqueio) throw buildError(bloqueio, atual ? 409 : 404);
+
+    await conn.query(sql, values);
+
+    const [existentes] = await conn.query(
+      `SELECT id, area_id, status FROM ${AREA_APPROVALS_TABLE} WHERE voalle_protocol = ?`,
+      [protocol],
+    );
+    const novasIds = new Set(areas.map((a) => Number(a.areaId)));
+    const jaTem = new Set(existentes.map((e) => Number(e.area_id)));
+    const removidas = existentes.filter((e) => !novasIds.has(Number(e.area_id)) && e.status === 'pendente');
+    for (const r of removidas) {
+      await conn.query(`DELETE FROM ${AREA_TOKENS_TABLE} WHERE approval_id = ?`, [Number(r.id)]);
+      await conn.query(`DELETE FROM ${AREA_APPROVALS_TABLE} WHERE id = ?`, [Number(r.id)]);
+    }
+
+    const expiresAt = new Date(Date.now() + Math.max(1, Number(ttlDays) || 30) * 86_400_000);
+    const criadas = [];
+    for (const area of areas.filter((a) => !jaTem.has(Number(a.areaId)))) {
+      const [ins] = await conn.query(
+        `INSERT INTO ${AREA_APPROVALS_TABLE} (voalle_protocol, area_id, area_label) VALUES (?, ?, ?)`,
+        [protocol, area.areaId, area.label],
+      );
+      const approvalId = Number(ins.insertId);
+      const pessoas = [];
+      for (const person of area.people) {
+        const { hash } = generateApprovalToken();
+        await conn.query(
+          `INSERT INTO ${AREA_TOKENS_TABLE} (approval_id, user_email, user_display_name, token_hash, expires_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [approvalId, person.email, person.name ?? null, hash, expiresAt],
+        );
+        pessoas.push({ email: person.email, nome: person.name ?? person.email });
+      }
+      criadas.push({ areaId: area.areaId, areaLabel: area.label, pessoas });
+    }
+    if (criadas.length > 0 || removidas.length > 0) await recomputeAreasStatus(conn, protocol);
+
+    await conn.commit();
+    return {
+      id: null,
+      voalleProtocol: protocol,
+      aprovacoesCriadas: criadas,
+      areasRemovidas: removidas.map((r) => Number(r.area_id)),
+    };
+  } catch (error) {
+    await conn.rollback().catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
+  }
 }
 
 const STATUS_COMITE = new Set(['pendente', 'aprovada', 'negada']);
@@ -1486,14 +1569,16 @@ export async function getGmudCommittee() {
   };
 }
 
-/** O e-mail é membro do Comitê? */
-export async function isGmudCommitteeMember(email) {
+/** Pode decidir como Comitê? Membro da lista ou admin da plataforma (`isAdmin`). */
+export async function isGmudCommitteeMember(email, { isAdmin = false } = {}) {
+  if (isAdmin === true) return true;
   const { members } = await getGmudCommittee();
   return isCommitteeMember(members, email);
 }
 
-/** Lança 403 se `email` não puder decidir como Comitê (inclusive quando a lista está vazia). */
-export async function assertGmudCommitteeMember(email) {
+/** Lança 403 se `email` não puder decidir como Comitê (inclusive quando a lista está vazia). Admin passa. */
+export async function assertGmudCommitteeMember(email, { isAdmin = false } = {}) {
+  if (isAdmin === true) return;
   const { members } = await getGmudCommittee();
   assertCommitteeMember(members, email);
 }
@@ -1561,8 +1646,8 @@ export async function resolveAreasWithApprovers(areaLabels) {
 }
 
 /**
- * Cria o pedido de aprovação de cada área e um código por pessoa. Devolve os códigos em claro
- * (só existem aqui, para montar os links do e-mail; no banco fica apenas o hash).
+ * Cria o pedido de aprovação de cada área e registra quem foi chamado a decidir por ela (uma linha
+ * por pessoa; a decisão é feita dentro da GMUD, com login).
  * A GMUD já nasce bloqueada ('pendente') — se algo falhar no meio, ela não segue ao Comitê.
  */
 export async function createAreaApprovals({ protocol, areas, ttlDays = 30 }) {
@@ -1588,21 +1673,49 @@ export async function createAreaApprovals({ protocol, areas, ttlDays = 30 }) {
     const approvalId = Number(idRows[0].id);
     const pessoas = [];
     for (const person of area.people) {
-      const { token, hash } = generateApprovalToken();
+      const { hash } = generateApprovalToken();
       await pool.query(
         `INSERT INTO ${AREA_TOKENS_TABLE} (approval_id, user_email, user_display_name, token_hash, expires_at)
          VALUES (?, ?, ?, ?, ?)`,
         [approvalId, person.email, person.name ?? null, hash, expiresAt],
       );
-      pessoas.push({ email: person.email, nome: person.name ?? person.email, token });
+      pessoas.push({ email: person.email, nome: person.name ?? person.email });
     }
     result.push({ areaId: area.areaId, areaLabel: area.label, pessoas });
   }
   return result;
 }
 
-/** Situação das áreas de uma GMUD, para o detalhe (sem códigos). */
-export async function getAreaApprovals(protocol) {
+/**
+ * E-mails que respondem por cada pedido de área: quem foi chamado quando a GMUD foi aberta e quem
+ * está cadastrado na área hoje. Devolve Map<approvalId, string[]>.
+ */
+async function areaDecisionEmails(pool, approvals) {
+  const result = new Map(approvals.map((a) => [Number(a.id), []]));
+  if (approvals.length === 0) return result;
+  const [called] = await pool.query(
+    `SELECT approval_id, user_email FROM ${AREA_TOKENS_TABLE} WHERE approval_id IN (?)`,
+    [approvals.map((a) => Number(a.id))],
+  );
+  const [current] = await pool.query(
+    `SELECT equipe_id, user_email FROM ${TEAM_APPROVERS_TABLE} WHERE equipe_id IN (?)`,
+    [[...new Set(approvals.map((a) => Number(a.area_id)))]],
+  );
+  for (const a of approvals) {
+    const id = Number(a.id);
+    result.set(id, [
+      ...called.filter((p) => Number(p.approval_id) === id).map((p) => p.user_email),
+      ...current.filter((p) => Number(p.equipe_id) === Number(a.area_id)).map((p) => p.user_email),
+    ]);
+  }
+  return result;
+}
+
+/**
+ * Situação das áreas de uma GMUD, para o detalhe. `viewerEmail` (quem está vendo) liga o
+ * `podeDecidir` das áreas pendentes pelas quais essa pessoa responde.
+ */
+export async function getAreaApprovals(protocol, viewerEmail = '') {
   await ensureTable();
   const pool = getMysqlPool();
   const proto = normalizePositiveInt(protocol);
@@ -1617,6 +1730,8 @@ export async function getAreaApprovals(protocol) {
     `SELECT approval_id, user_email, user_display_name FROM ${AREA_TOKENS_TABLE} WHERE approval_id IN (?) ORDER BY id`,
     [rows.map((r) => Number(r.id))],
   );
+  const pending = rows.filter((r) => r.status === AREA_STATUS.PENDENTE);
+  const emails = toCleanString(viewerEmail) !== '' ? await areaDecisionEmails(pool, pending) : new Map();
   return rows.map((r) => ({
     id: Number(r.id),
     areaId: Number(r.area_id),
@@ -1629,118 +1744,123 @@ export async function getAreaApprovals(protocol) {
     pessoas: people
       .filter((p) => Number(p.approval_id) === Number(r.id))
       .map((p) => ({ email: p.user_email, nome: p.user_display_name ?? p.user_email })),
+    podeDecidir: podeDecidirPelaArea(emails.get(Number(r.id)) ?? [], viewerEmail),
   }));
 }
 
-const TRUNC = (value, max) => {
-  const text = toCleanString(value);
-  return text.length > max ? `${text.slice(0, max)}…` : text;
-};
-
 /**
- * Consulta um código de aprovação. state: invalid | pending | decided | expired | closed.
- * Não expõe nada além do resumo mínimo da GMUD para quem tem o link.
+ * Registra, dentro da GMUD, a decisão de quem responde pela área (logado). A primeira decisão
+ * vence (UPDATE condicional): dois cliques simultâneos não decidem duas vezes.
  */
-export async function lookupApprovalToken(token) {
-  if (!isValidApprovalTokenShape(token)) return { state: 'invalid' };
+export async function decideAreaApprovalAsUser({ protocol, areaId, email, name, decision, motivo }) {
   await ensureTable();
   const pool = getMysqlPool();
+  const proto = normalizePositiveInt(protocol);
+  const area = normalizePositiveInt(areaId);
+  if (!proto || !area) throw buildError('Protocolo ou área inválidos.', 400);
+  const checked = validarDecisaoArea({ decision, motivo });
+
   const [rows] = await pool.query(
-    `SELECT t.id AS token_id, t.approval_id, t.user_email, t.user_display_name, t.expires_at,
-            a.voalle_protocol, a.area_label, a.status, a.decided_by_name, a.decided_at, a.motivo,
-            g.titulo, g.tipo, g.categoria, g.descricao, g.pop_site, g.categoria_data, g.solicitante_nome,
-            g.data_inicio, g.hora_inicio, g.data_fim, g.hora_fim, g.status_comite, g.status_areas, g.assignment_id, g.elleven_encerrado_em
-       FROM ${AREA_TOKENS_TABLE} t
-       JOIN ${AREA_APPROVALS_TABLE} a ON a.id = t.approval_id
+    `SELECT a.id, a.area_id, a.area_label, a.status, a.decided_by_name,
+            g.status_comite, g.status_areas, g.elleven_encerrado_em, g.assignment_id, g.titulo
+       FROM ${AREA_APPROVALS_TABLE} a
        LEFT JOIN ${TABLE} g ON g.voalle_protocol = a.voalle_protocol
-      WHERE t.token_hash = ? LIMIT 1`,
-    [hashApprovalToken(token)],
+      WHERE a.voalle_protocol = ? AND a.area_id = ? LIMIT 1`,
+    [proto, area],
   );
-  const r = rows?.[0];
-  if (!r) return { state: 'invalid' };
-
-  const base = {
-    tokenId: Number(r.token_id),
-    approvalId: Number(r.approval_id),
-    protocol: Number(r.voalle_protocol),
-    areaLabel: r.area_label,
-    approverEmail: r.user_email,
-    approverName: r.user_display_name ?? r.user_email,
-    assignmentId: r.assignment_id != null ? Number(r.assignment_id) : null,
-    gmud: {
-      protocolo: Number(r.voalle_protocol),
-      titulo: r.titulo ?? '',
-      tipo: r.tipo ?? '',
-      categoria: r.categoria ?? '',
-      descricao: TRUNC(r.descricao, 1500),
-      popSite: r.pop_site ?? '',
-      escopoRede: formatEscopoRotas(normalizeEscopoRotas(parseJsonColumn(r.categoria_data))),
-      clientesManuais: composeClientesTexto(parseJsonColumn(r.categoria_data)),
-      solicitante: r.solicitante_nome ?? '',
-      dataInicio: toDateStr(r.data_inicio) ?? '',
-      horaInicio: toTimeStr(r.hora_inicio) ?? '',
-      dataFim: toDateStr(r.data_fim) ?? '',
-      horaFim: toTimeStr(r.hora_fim) ?? '',
-    },
-  };
-  if (r.status !== AREA_STATUS.PENDENTE) {
-    return {
-      ...base,
-      state: 'decided',
-      decision: r.status,
-      decidedByName: r.decided_by_name ?? null,
-      decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
-    };
+  const row = rows?.[0];
+  if (!row) throw buildError('Aprovação da área não encontrada.', 404);
+  if (row.status !== AREA_STATUS.PENDENTE) {
+    throw buildError(`Esta área já foi decidida${row.decided_by_name ? ` por ${row.decided_by_name}` : ''}.`, 409);
   }
-  // GMUD negada ou já encerrada/cancelada no Elleven: o link não aceita mais decisão.
-  if (r.status_areas === AREA_STATUS.NEGADA || r.status_comite === 'negada' || r.elleven_encerrado_em) return { ...base, state: 'closed' };
-  if (new Date(r.expires_at).getTime() < Date.now()) return { ...base, state: 'expired' };
-  return { ...base, state: 'pending' };
-}
-
-/**
- * Registra a decisão de uma área por código. A primeira decisão vence (UPDATE condicional):
- * dois cliques simultâneos não decidem duas vezes.
- */
-export async function decideAreaApproval({ token, decision, motivo }) {
-  const info = await lookupApprovalToken(token);
-  if (info.state === 'invalid') throw buildError('Link inválido ou expirado.', 404);
-  if (info.state === 'decided') {
-    throw buildError(`Esta área já foi decidida${info.decidedByName ? ` por ${info.decidedByName}` : ''}.`, 409);
+  if (row.status_areas === AREA_STATUS.NEGADA || row.status_comite === 'negada' || row.elleven_encerrado_em) {
+    throw buildError('Esta GMUD já foi negada ou encerrada e não aceita mais decisão.', 409);
   }
-  if (info.state === 'closed') throw buildError('Esta GMUD já foi encerrada ou negada e não aceita mais decisão.', 409);
-  if (info.state === 'expired') throw buildError('Link inválido ou expirado.', 410);
-
-  if (decision !== AREA_STATUS.APROVADA && decision !== AREA_STATUS.NEGADA) {
-    throw buildError('Decisão inválida.', 400);
-  }
-  const reason = TRUNC(motivo, 500);
-  if (decision === AREA_STATUS.NEGADA && reason.length < 3) {
-    throw buildError('Informe o motivo da negativa.', 400);
+  const emails = (await areaDecisionEmails(pool, [row])).get(Number(row.id)) ?? [];
+  if (!podeDecidirPelaArea(emails, email)) {
+    throw buildError(`Só quem responde pela área "${row.area_label}" pode decidir por ela.`, 403);
   }
 
-  const pool = getMysqlPool();
+  const byEmail = toCleanString(email);
+  const byName = toCleanString(name) || byEmail;
   const [upd] = await pool.query(
     `UPDATE ${AREA_APPROVALS_TABLE}
         SET status = ?, decided_by_email = ?, decided_by_name = ?, decided_at = NOW(), motivo = ?
       WHERE id = ? AND status = 'pendente'`,
-    [decision, info.approverEmail, info.approverName, reason || null, info.approvalId],
+    [checked.decision, byEmail, byName, checked.motivo, row.id],
   );
   if (upd.affectedRows !== 1) throw buildError('Esta área já foi decidida.', 409);
-  await pool.query(`UPDATE ${AREA_TOKENS_TABLE} SET used_at = NOW() WHERE id = ?`, [info.tokenId]);
-  const areasStatus = await recomputeAreasStatus(pool, info.protocol);
+  const areasStatus = await recomputeAreasStatus(pool, proto);
 
   return {
-    protocol: info.protocol,
-    areaLabel: info.areaLabel,
-    decision,
-    motivo: reason || null,
+    protocol: proto,
+    areaLabel: row.area_label,
+    decision: checked.decision,
+    motivo: checked.motivo,
     areasStatus,
-    decidedByName: info.approverName,
-    decidedByEmail: info.approverEmail,
-    assignmentId: info.assignmentId,
-    titulo: info.gmud.titulo,
+    decidedByName: byName,
+    decidedByEmail: byEmail,
+    assignmentId: row.assignment_id != null ? Number(row.assignment_id) : null,
+    titulo: row.titulo ?? '',
   };
+}
+
+/**
+ * O Comitê (ou um admin) aprovou a GMUD: as áreas que ainda não responderam são aprovadas junto.
+ * Idempotente — sem área pendente, não muda nada. Devolve as áreas aprovadas agora.
+ */
+export async function approvePendingAreasWithCommittee({ protocol, byName, byEmail }) {
+  await ensureTable();
+  const pool = getMysqlPool();
+  const proto = normalizePositiveInt(protocol);
+  if (!proto) throw buildError('Protocolo inválido.', 400);
+  const [rows] = await pool.query(
+    `SELECT id, area_label FROM ${AREA_APPROVALS_TABLE} WHERE voalle_protocol = ? AND status = 'pendente' ORDER BY id`,
+    [proto],
+  );
+  const approved = [];
+  for (const row of rows) {
+    const [upd] = await pool.query(
+      `UPDATE ${AREA_APPROVALS_TABLE}
+          SET status = 'aprovada', decided_by_email = ?, decided_by_name = ?, decided_at = NOW(), motivo = ?
+        WHERE id = ? AND status = 'pendente'`,
+      [toCleanString(byEmail) || null, toCleanString(byName) || null, MOTIVO_APROVADA_COM_COMITE, row.id],
+    );
+    if (upd.affectedRows === 1) approved.push(row.area_label);
+  }
+  const areasStatus = approved.length > 0 ? await recomputeAreasStatus(pool, proto) : null;
+  return { protocol: proto, areas: approved, areasStatus };
+}
+
+/**
+ * Pedidos de área esperando a decisão de quem está logado (sino da plataforma). Só GMUD que
+ * ainda aceita decisão: não negada e não encerrada no Elleven.
+ */
+export async function listPendingAreaApprovalsFor(email) {
+  await ensureTable();
+  const target = toCleanString(email).toLowerCase();
+  if (target === '') return [];
+  const pool = getMysqlPool();
+  const [rows] = await pool.query(
+    `SELECT a.voalle_protocol, a.area_id, a.area_label, g.titulo
+       FROM ${AREA_APPROVALS_TABLE} a
+       JOIN ${TABLE} g ON g.voalle_protocol = a.voalle_protocol
+      WHERE a.status = 'pendente'
+        AND g.status_areas <> 'negada' AND g.status_comite <> 'negada' AND g.elleven_encerrado_em IS NULL
+        AND (
+          EXISTS (SELECT 1 FROM ${AREA_TOKENS_TABLE} t WHERE t.approval_id = a.id AND LOWER(TRIM(t.user_email)) = ?)
+          OR EXISTS (SELECT 1 FROM ${TEAM_APPROVERS_TABLE} m WHERE m.equipe_id = a.area_id AND LOWER(TRIM(m.user_email)) = ?)
+        )
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT 50`,
+    [target, target],
+  );
+  return rows.map((r) => ({
+    protocol: Number(r.voalle_protocol),
+    areaId: Number(r.area_id),
+    areaLabel: r.area_label,
+    titulo: r.titulo ?? '',
+  }));
 }
 
 /** O Comitê aprova em nome de uma área que não respondeu, para a GMUD não ficar parada. */

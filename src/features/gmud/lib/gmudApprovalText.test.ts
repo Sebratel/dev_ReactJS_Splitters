@@ -7,6 +7,9 @@ describe('describeAreasSummary', () => {
     expect(t).not.toMatch(/automaticamente/)
     expect(t).toMatch(/áreas e o Comitê/)
   })
+  it('avisa que a aprovação do Comitê aprova as áreas pendentes', () => {
+    expect(describeAreasSummary({ statusAreas: 'pendente', statusComite: 'pendente', closed: false })).toMatch(/áreas pendentes são aprovadas junto/)
+  })
   it('áreas aprovadas: depende do Comitê', () => {
     expect(describeAreasSummary({ statusAreas: 'aprovada', statusComite: 'pendente', closed: false })).toMatch(/Falta a decisão do Comitê/)
     expect(describeAreasSummary({ statusAreas: 'aprovada', statusComite: 'aprovada', closed: false })).toMatch(/está liberada/)

@@ -1,7 +1,10 @@
 /**
  * De onde saem os clientes de uma GMUD de rede externa: a mesma base de conexões da massiva
  * (SPLITTERS_BASE_QUERY), filtrada pelo site e, quando há afunilamento, por ponto de acesso → slot → PON → splitter.
- * Sem afunilamento vale o site inteiro. Quem não tem PPPoE ou contrato não entra (o gateway exige contrato).
+ * Sem afunilamento vale o site inteiro, EXCETO quando a GMUD foi aberta pelo formulário novo sem marcar "site inteiro"
+ * (`categoriaData.escopoSiteInteiro === false`): aí só entram as rotas escolhidas e os clientes escolhidos à mão, e
+ * escolher só o POP/Site não traz ninguém. GMUDs antigas (sem o campo) seguem valendo para o site inteiro.
+ * Quem não tem PPPoE ou contrato não entra (o gateway exige contrato).
  */
 
 const text = (v) => String(v ?? '').trim();
@@ -40,7 +43,9 @@ export function createGmudClientsSource({ pool, baseQuery, normalizeEscopoRotas,
       if (site === '') return { ok: false, reason: 'GMUD sem POP/Site: não há como localizar os clientes.' };
       try {
         const rotas = normalizeEscopoRotas(gmud?.categoriaData);
-        const { rows } = await pool.query(sql, [site]);
+        const semSiteInteiro = rotas.length === 0 && gmud?.categoriaData?.escopoSiteInteiro === false;
+        // Nada escolhido na rede: não há o que buscar no site (evita a consulta pesada à base de conexões).
+        const rows = semSiteInteiro ? [] : (await pool.query(sql, [site])).rows;
         const scoped = rotas.length > 0 ? rows.filter((row) => rowMatchesEscopoRotas(row, rotas)) : rows;
         const byContract = new Map();
         for (const r of scoped) {

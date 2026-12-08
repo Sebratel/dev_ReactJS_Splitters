@@ -1,6 +1,6 @@
 /**
  * Afunilamento da GMUD de Rede Externa dentro do POP/Site: ponto de acesso → slot → PON → splitter.
- * Tudo é opcional; sem ponto de acesso a GMUD vale para o site inteiro (comportamento anterior).
+ * Sem rota escolhida só vale o site inteiro se for marcado (`escopoSiteInteiro`); GMUDs antigas, sem a marca, valem para o site inteiro.
  * Persistido em `categoria_data.escopoRede` (sem coluna nova no banco).
  */
 export type GmudEscopoSplitter = { code: string; title: string }
@@ -48,7 +48,7 @@ export function escopoRotaKey(escopo: GmudEscopoRede): string {
   return JSON.stringify(normalizeEscopoRede(escopo))
 }
 
-/** Lista de rotas limpa para gravar: sem vazias nem repetidas. Vazia = site inteiro. */
+/** Lista de rotas limpa para gravar: sem vazias nem repetidas. */
 export function normalizeEscopoRotas(rotas: readonly GmudEscopoRede[] | null | undefined): GmudEscopoRede[] {
   const seen = new Set<string>()
   const out: GmudEscopoRede[] = []
@@ -70,6 +70,19 @@ export function rotasFromCategoriaData(
   if (!data) return []
   if (Array.isArray(data.escopoRotas)) return normalizeEscopoRotas(data.escopoRotas)
   return normalizeEscopoRotas(data.escopoRede ? [data.escopoRede] : [])
+}
+
+/**
+ * Onde a GMUD atua, para revisão e relato: as rotas escolhidas; senão "POP/Site inteiro" se foi marcado;
+ * senão vazio (nenhum cliente da rede, só os escolhidos à mão).
+ */
+export function abrangenciaTexto(form: {
+  escopoRotas: readonly GmudEscopoRede[]
+  escopoSiteInteiro?: boolean
+}): string {
+  const rotas = formatEscopoRotas(form.escopoRotas)
+  if (rotas !== '') return rotas
+  return form.escopoSiteInteiro === true ? 'POP/Site inteiro' : ''
 }
 
 /** Uma frase por rota, separadas por "; ". */

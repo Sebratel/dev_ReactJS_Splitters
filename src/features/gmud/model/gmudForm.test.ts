@@ -12,6 +12,7 @@ import {
   type GmudFormState,
 } from '@/features/gmud/model/gmudForm'
 import {
+  abrangenciaTexto,
   emptyEscopoRede,
   formatEscopoRede,
   formatEscopoRotas,
@@ -224,5 +225,33 @@ describe('abrangência da Rede Externa (ponto de acesso, slot, PON, splitter)', 
   it('"Comunica cliente?" deixou de ser obrigatório na Rede Externa', () => {
     const pend = validateGmudFormBySection({ ...emptyGmudForm('a@b.com', 'A'), categoria: 'rede_externa' })
     expect(pend.some((p) => /Comunica cliente/.test(p.message))).toBe(false)
+  })
+})
+
+describe('site inteiro só quando marcado (escopoSiteInteiro)', () => {
+  const semImpacto = { impactoParada: 'Não', tipoIndisponibilidade: '', duracaoEstimada: '' }
+  const rota = { apCode: 'AP-1', apTitle: 'OLT 01', slot: null, ports: [], splitters: [] }
+
+  it('o formulário novo começa com o site inteiro desligado', () => {
+    expect(emptyGmudForm('a@x.com', 'Ana').escopoSiteInteiro).toBe(false)
+  })
+
+  it('grava a marca de forma explícita, ligada ou desligada', () => {
+    expect(redeExternaCategoriaData({ ...semImpacto, escopoRotas: [], escopoSiteInteiro: false })).toMatchObject({ escopoSiteInteiro: false })
+    expect(redeExternaCategoriaData({ ...semImpacto, escopoRotas: [], escopoSiteInteiro: true })).toMatchObject({ escopoSiteInteiro: true })
+    expect(redeExternaCategoriaData({ ...semImpacto, escopoRotas: [rota], escopoSiteInteiro: false })).toMatchObject({
+      escopoSiteInteiro: false,
+      escopoRotas: [expect.objectContaining({ apCode: 'AP-1' })],
+    })
+  })
+
+  it('sem a marca informada nada muda para quem chama sem o campo', () => {
+    expect(redeExternaCategoriaData({ ...semImpacto, escopoRotas: [] })).toBeNull()
+  })
+
+  it('abrangência para revisão: rotas, site inteiro ou nada', () => {
+    expect(abrangenciaTexto({ escopoRotas: [rota], escopoSiteInteiro: false })).toBe('OLT 01')
+    expect(abrangenciaTexto({ escopoRotas: [], escopoSiteInteiro: true })).toBe('POP/Site inteiro')
+    expect(abrangenciaTexto({ escopoRotas: [], escopoSiteInteiro: false })).toBe('')
   })
 })

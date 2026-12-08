@@ -11,6 +11,8 @@ import { MSG_SEM_PERMISSAO_PRE_APROVADA, podeAbrirGmudPreAprovada } from '@/feat
 import { AppPageHeader } from '@/shared/ui/AppPageHeader'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
 import { createGmud } from '@/features/gmud/api/createGmud'
+import { sendGmudReport } from '@/features/gmud/api/gmudAgenda'
+import type { GmudEdicaoInicial } from '@/features/gmud/model/gmudEdicao'
 import { openGmudInElleven } from '@/features/gmud/api/openGmudInElleven'
 import {
   collectAmbienteAfetado,
@@ -62,10 +64,12 @@ import { clearGmudDraft, draftHasContent, gmudDraftKey, loadGmudDraft, saveGmudD
 import {
   buildGmudDescription,
   buildGmudTitle,
+  type GmudImpactoClientes,
 } from '@/features/gmud/lib/buildGmudAssignmentMask'
 import { fetchGmudConfigLists, type GmudConfigItem } from '@/features/gmud/api/gmudConfigLists'
+import { useGmudClientImpactEstimate } from '@/features/gmud/hooks/useGmudClients'
 import { GmudJanelaField } from '@/features/gmud/ui/GmudJanelaField'
-import { GmudConfirmarAbertura, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
+import { GmudConfirmarAbertura, GmudConfirmarSemClientes, GmudRevisao, GmudRevisaoBarra } from '@/features/gmud/ui/GmudRevisao'
 import { atencoesDoFormulario, numeroDeProtocolos, precisaConfirmarAbertura, textoDoBotaoAbrir } from '@/features/gmud/lib/gmudRevisao'
 import { cn } from '@/shared/lib/utils'
 import { showGmudError } from '@/features/gmud/lib/gmudFeedback'
@@ -189,13 +193,15 @@ const TIPO_DESCRICAO: Record<string, string> = {
 }
 
 function CamposComuns({
-  form, set, categoria, podePreAprovada,
+  form, set, categoria, podePreAprovada, tipoTravado = false,
 }: {
   form: GmudFormState
   set: <K extends keyof GmudFormState>(key: K, value: GmudFormState[K]) => void
   categoria: GmudCategoria
   /** Pré-aprovada não passa por aprovação: só quem tem a permissão (ou é admin) pode escolher. */
   podePreAprovada: boolean
+  /** Edição: o tipo da GMUD não muda depois de aberta. */
+  tipoTravado?: boolean
 }) {
   const naturezaOptions =
     categoria === 'rede_externa' ? GMUD_NATUREZA_RE_OPTIONS
@@ -209,7 +215,7 @@ function CamposComuns({
         <div role="radiogroup" aria-label="Tipo da GMUD" className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
           {GMUD_TIPO_OPTIONS.map((o) => {
             const ativo = form.tipo === o
-            const bloqueado = o === GMUD_TIPO_PRE_APROVADA && !podePreAprovada
+            const bloqueado = tipoTravado ? !ativo : o === GMUD_TIPO_PRE_APROVADA && !podePreAprovada
             return (
               <button
                 key={o}
@@ -217,7 +223,7 @@ function CamposComuns({
                 role="radio"
                 aria-checked={ativo}
                 aria-disabled={bloqueado || undefined}
-                title={bloqueado ? MSG_SEM_PERMISSAO_PRE_APROVADA : undefined}
+                title={bloqueado ? (tipoTravado ? 'O tipo não muda depois que a GMUD foi aberta.' : MSG_SEM_PERMISSAO_PRE_APROVADA) : undefined}
                 onClick={() => { if (!bloqueado) set('tipo', o) }}
                 className={cn(
                   'rounded-lg border px-3 py-2.5 text-left transition',
@@ -248,14 +254,14 @@ function CamposComuns({
                   {bloqueado ? <Lock size={12} aria-hidden /> : null}
                 </span>
                 <span className={cn('mt-0.5 block text-[11px]', ativo ? 'text-neutral-800' : 'text-on-surface-variant')}>
-                  {bloqueado ? 'Sem permissão · peça a um administrador' : (TIPO_DESCRICAO[o] ?? '')}
+                  {bloqueado ? (tipoTravado ? 'Tipo fixo' : 'Sem permissão · peça a um administrador') : (TIPO_DESCRICAO[o] ?? '')}
                 </span>
               </button>
             )
           })}
         </div>
       </div>
-      {form.tipo === GMUD_TIPO_PRE_APROVADA ? <PreAprovadaRepeticao form={form} set={set} /> : null}
+      {form.tipo === GMUD_TIPO_PRE_APROVADA && !tipoTravado ? <PreAprovadaRepeticao form={form} set={set} /> : null}
       {categoria === 'rede_externa' ? (
         <Field label="Natureza da mudança" required>
           <select className={FIELD} value={form.assunto} onChange={(e) => set('assunto', e.target.value)}>
@@ -300,7 +306,7 @@ function JanelaDeMudanca({
   form: GmudFormState
   set: <K extends keyof GmudFormState>(key: K, value: GmudFormState[K]) => void
 }) {
-  const minInicio = form.tipo === 'Programada' || form.tipo === GMUD_TIPO_PRE_APROVADA ? minDataProgramada() : undefined
+  const minInicio = form.tipo === 'Programada' ? minDataProgramada() : undefined
   return (
     <Section title="Janela de mudança">
       <GmudJanelaField
@@ -502,6 +508,7 @@ function RedeExternaFields({
               set('popSite', v)
               // O afunilamento pertence ao site escolhido: trocar o site descarta a escolha anterior.
               if (form.escopoRotas.length > 0) set('escopoRotas', [])
+              if (form.escopoSiteInteiro) set('escopoSiteInteiro', false)
             }}
           />
         </Field>
@@ -513,6 +520,8 @@ function RedeExternaFields({
           popSite={form.popSite}
           value={form.escopoRotas}
           onChange={(v) => set('escopoRotas', v)}
+          siteInteiro={form.escopoSiteInteiro}
+          onSiteInteiro={(v) => set('escopoSiteInteiro', v)}
         />
       </Section>
 
@@ -540,7 +549,7 @@ function RedeExternaFields({
         <div className="sm:col-span-2">
           <span className={LABEL}>Clientes corporativos ponto a ponto e fibra apagada (opcional)</span>
           <p className="mb-2 mt-0.5 text-[11px] text-on-surface-variant/70">
-            O sistema avisa sozinho os clientes da abrangência escolhida (splitters), mas não localiza ponto a ponto nem fibra apagada. Busque no Elleven e escolha quem também precisa ser avisado: eles entram nos afetados pelo contrato.
+            O sistema avisa sozinho os clientes da abrangência escolhida (splitters), mas não localiza ponto a ponto nem fibra apagada. Busque no Elleven e escolha quem também precisa ser avisado: eles entram nos afetados pelo contrato. Se a GMUD afeta só esses clientes, não escolha rota nem marque o site inteiro.
           </p>
           <GmudClientesSemSplitterField
             value={form.clientesSemSplitter}
@@ -553,6 +562,7 @@ function RedeExternaFields({
           <GmudClientesEstimativa
             popSite={form.popSite}
             escopoRotas={form.escopoRotas}
+            escopoSiteInteiro={form.escopoSiteInteiro}
             clientesSemSplitter={form.clientesSemSplitter}
           />
         </div>
@@ -793,14 +803,22 @@ function SistemasExternosFields({
 // ---------------------------------------------------------------------------
 // Tela principal
 // ---------------------------------------------------------------------------
-export function GmudNewScreen() {
+/** Edição de uma GMUD já registrada (antes da decisão do Comitê): reabre o formulário preenchido. */
+export type GmudEdicaoProps = {
+  protocol: number
+  inicial: GmudEdicaoInicial
+  assignmentId: number | null
+  incidentStatusId: number | null
+}
+
+export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
   const navigate = useNavigate()
   const profile = useAccessAuthStore((s) => s.profile)
   const rascunhoKey = gmudDraftKey(profile?.email ?? '')
   const podePreAprovada = podeAbrirGmudPreAprovada(profile?.permissions)
   // Rascunho guardado neste navegador: recupera na abertura (o aviso permite descartar).
   const [rascunhoInicial] = useState(() =>
-    typeof window === 'undefined'
+    typeof window === 'undefined' || edicao
       ? null
       : loadGmudDraft(window.localStorage, rascunhoKey, {
           form: emptyGmudForm(profile?.email ?? '', profile?.displayName ?? ''),
@@ -809,16 +827,17 @@ export function GmudNewScreen() {
         }),
   )
   const [rascunhoRecuperadoEm, setRascunhoRecuperadoEm] = useState<string | null>(rascunhoInicial?.savedAt ?? null)
-  const enviadoRef = useRef(false)
+  // Na edição não há rascunho: marcar como "enviado" desliga o salvamento automático.
+  const enviadoRef = useRef(Boolean(edicao))
   const [form, setForm] = useState<GmudFormState>(() =>
-    rascunhoInicial?.form ?? emptyGmudForm(profile?.email ?? '', profile?.displayName ?? ''),
+    edicao?.inicial.form ?? rascunhoInicial?.form ?? emptyGmudForm(profile?.email ?? '', profile?.displayName ?? ''),
   )
-  const [siData, setSiData] = useState<GmudSistemasInternosData>(() => rascunhoInicial?.si ?? emptyGmudSistemasInternosData())
-  const [seData, setSeData] = useState<GmudSistemasExternosData>(() => rascunhoInicial?.se ?? emptyGmudSistemasExternosData())
+  const [siData, setSiData] = useState<GmudSistemasInternosData>(() => edicao?.inicial.si ?? rascunhoInicial?.si ?? emptyGmudSistemasInternosData())
+  const [seData, setSeData] = useState<GmudSistemasExternosData>(() => edicao?.inicial.se ?? rascunhoInicial?.se ?? emptyGmudSistemasExternosData())
   const idempotencyKeyRef = useRef<string | null>(null)
   // A escolha da categoria vem sempre primeiro, sozinha na tela — mesmo com rascunho recuperado, para a pessoa
   // lembrar em qual categoria estava. Escolher a mesma do rascunho leva direto à etapa onde parou.
-  const [categoriaEscolhida, setCategoriaEscolhida] = useState(false)
+  const [categoriaEscolhida, setCategoriaEscolhida] = useState(Boolean(edicao))
 
   const { data: configLists, isLoading: listsLoading } = useQuery({
     queryKey: ['gmud-config-lists'],
@@ -854,6 +873,36 @@ export function GmudNewScreen() {
   const mutation = useMutation({
     onError: (error) => showGmudError(error, 'Não foi possível registrar a GMUD'),
     mutationFn: async () => {
+      if (edicao) {
+        // Edição: regrava os campos da GMUD já aberta. Não abre protocolo, não refaz as aprovações das áreas.
+        const base = activeCategoriaData
+        const categoriaData = edicao.inicial.serie
+          ? { ...(base ?? { tipoIndisponibilidade: '', duracaoEstimada: '' }), serie: edicao.inicial.serie as never }
+          : base
+        const saved = await createGmud({
+          ...form,
+          voalleProtocol: String(edicao.protocol),
+          assignmentId: edicao.assignmentId,
+          ambienteAfetado: collectAmbienteAfetado(form),
+          categoriaData,
+          edicao: true,
+        })
+        const campos = saved.camposAlterados ?? []
+        // O texto original do protocolo no Elleven não é reescrito: as mudanças vão como relato (melhor esforço).
+        if (edicao.assignmentId != null && campos.length > 0) {
+          const quem = profile?.displayName || profile?.email || 'equipe Splitters'
+          try {
+            await sendGmudReport({
+              assignmentId: edicao.assignmentId,
+              incidentStatusId: edicao.incidentStatusId ?? 1,
+              description: `GMUD editada via plataforma por ${quem}. Campos alterados: ${campos.join(', ')}. Consulte a GMUD na plataforma para ver os valores atuais.`,
+            })
+          } catch {
+            // o registro na plataforma já foi feito
+          }
+        }
+        return [String(edicao.protocol)]
+      }
       if (idempotencyKeyRef.current === null) {
         idempotencyKeyRef.current =
           typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -901,6 +950,7 @@ export function GmudNewScreen() {
               occForm,
               occForm.categoria === 'sistemas_internos' ? siData : null,
               occForm.categoria === 'sistemas_externos' ? seData : null,
+              impactoMascara,
             ),
             finalDateLocal: `${occ.dataFim}T${occForm.horaFim}:00`,
             idempotencyKey: idempotencyKey ?? undefined,
@@ -930,6 +980,16 @@ export function GmudNewScreen() {
       })
     },
     onSuccess: (protocols) => {
+      if (edicao) {
+        void queryClient.invalidateQueries({ queryKey: ['gmud'] })
+        navigate(`/gmud/${edicao.protocol}`)
+        showFeedbackDialog({
+          variant: 'success',
+          title: `GMUD ${edicao.protocol} atualizada`,
+          message: 'As alterações foram salvas na plataforma e registradas como relato no protocolo do Elleven.',
+        })
+        return
+      }
       enviadoRef.current = true
       clearGmudDraft(window.localStorage, rascunhoKey)
       idempotencyKeyRef.current = null
@@ -957,7 +1017,8 @@ export function GmudNewScreen() {
 
   // [Revisão, item 7] Emergencial e Pré-aprovada com repetição pedem confirmação antes de abrir.
   const [confirmandoAbertura, setConfirmandoAbertura] = useState(false)
-  const handleSubmit = (confirmado = false) => {
+  const [confirmandoSemClientes, setConfirmandoSemClientes] = useState(false)
+  const handleSubmit = (confirmado = false, semClientesOk = false) => {
     const miss = validateGmudForm(
       form,
       form.categoria === 'sistemas_internos' ? siData : null,
@@ -974,7 +1035,12 @@ export function GmudNewScreen() {
       })
       return
     }
-    if (!confirmado && precisaConfirmarAbertura(form.tipo, protocolosAAbrir)) {
+    // Rede Externa sem nenhum cliente (nem do site, nem ponto a ponto): avisa antes de abrir. Só com a estimativa pronta.
+    if (!semClientesOk && form.categoria === 'rede_externa' && estimativaMascara.data?.pronto && (estimativaMascara.data.total ?? 0) === 0) {
+      setConfirmandoSemClientes(true)
+      return
+    }
+    if (!edicao && !confirmado && precisaConfirmarAbertura(form.tipo, protocolosAAbrir)) {
       setConfirmandoAbertura(true)
       return
     }
@@ -993,6 +1059,21 @@ export function GmudNewScreen() {
   const ultimaEtapa = passos.length - 1
   const [etapa, setEtapa] = useState(rascunhoInicial?.etapa ?? 0)
   const [maxEtapa, setMaxEtapa] = useState(rascunhoInicial?.maxEtapa ?? 0)
+  // Total de clientes impactados que entra na máscara do protocolo. Só consulta na Revisão (reaproveita o cache
+  // da estimativa do formulário) e só em Rede Externa; sem estimativa pronta, a linha simplesmente não aparece.
+  const estimativaMascara = useGmudClientImpactEstimate(
+    {
+      popSite: form.popSite,
+      escopoRotas: form.escopoRotas,
+      escopoSiteInteiro: form.escopoSiteInteiro,
+      clientesSemSplitter: form.clientesSemSplitter,
+    },
+    form.categoria === 'rede_externa' && etapa === ultimaEtapa,
+  )
+  const impactoMascara: GmudImpactoClientes | null =
+    form.categoria === 'rede_externa' && estimativaMascara.data?.pronto
+      ? { total: estimativaMascara.data.total ?? 0, corporativos: estimativaMascara.data.corporativos ?? 0 }
+      : null
   const [aviso, setAviso] = useState<string[]>([])
   const trailRef = useRef<HTMLDivElement>(null)
   const irParaEtapa = (i: number) => {
@@ -1086,19 +1167,30 @@ export function GmudNewScreen() {
     <div key="formulario" className="gmud-enter mx-auto min-w-0 max-w-[1480px] space-y-4">
       <AppPageHeader
         badge="Gestão de Mudança de Rede"
-        title="Abrir GMUD"
-        description="Requisição de mudança — abre o protocolo no Elleven e registra na plataforma em um passo só."
+        title={edicao ? `Editar GMUD ${edicao.protocol}` : 'Abrir GMUD'}
+        description={
+          edicao
+            ? 'Ajuste os dados enquanto o Comitê não decidiu. O protocolo continua o mesmo.'
+            : 'Requisição de mudança — abre o protocolo no Elleven e registra na plataforma em um passo só.'
+        }
         icon={ClipboardList}
-        primaryAction={{ to: '/gmud', label: 'Voltar às GMUDs' }}
+        primaryAction={{ to: edicao ? `/gmud/${edicao.protocol}` : '/gmud', label: edicao ? 'Voltar à GMUD' : 'Voltar às GMUDs' }}
       />
 
       <div className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs text-on-surface-variant">
         <Zap size={15} className="mt-0.5 shrink-0 text-primary" />
-        <span>
-          Ao registrar, a plataforma <span className="font-semibold text-on-surface">abre o
-          protocolo no Elleven automaticamente</span> e preenche o número sozinha — igual à abertura
-          de massiva. O e-mail do solicitante define o responsável no Elleven.
-        </span>
+        {edicao ? (
+          <span>
+            Ao salvar, as alterações valem na plataforma e as <span className="font-semibold text-on-surface">mudanças são registradas como
+            relato no protocolo</span> do Elleven. Tipo e categoria não mudam, e as aprovações das áreas já pedidas continuam como estão.
+          </span>
+        ) : (
+          <span>
+            Ao registrar, a plataforma <span className="font-semibold text-on-surface">abre o
+            protocolo no Elleven automaticamente</span> e preenche o número sozinha — igual à abertura
+            de massiva. O e-mail do solicitante define o responsável no Elleven.
+          </span>
+        )}
       </div>
 
       {/* Mesmo topo em todas as etapas (inclusive a Revisão), para manter o padrão. */}
@@ -1110,13 +1202,15 @@ export function GmudNewScreen() {
             Categoria da GMUD
             <span className="rounded-full bg-primary px-3 py-1 text-sm font-bold text-neutral-900">{GMUD_CATEGORIA_LABEL[form.categoria]}</span>
           </p>
-          <button
-            type="button"
-            onClick={() => setCategoriaEscolhida(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-on-surface transition hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:border-white/15"
-          >
-            <ArrowLeft size={13} aria-hidden /> Trocar categoria
-          </button>
+          {edicao ? null : (
+            <button
+              type="button"
+              onClick={() => setCategoriaEscolhida(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-on-surface transition hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:border-white/15"
+            >
+              <ArrowLeft size={13} aria-hidden /> Trocar categoria
+            </button>
+          )}
         </div>
 
         {rascunhoRecuperadoEm ? (
@@ -1152,7 +1246,7 @@ export function GmudNewScreen() {
         <FormStepContext.Provider value={{ visible: secoesVisiveis }}>
         <div className="min-w-0 space-y-4">
         {/* Campos comuns — Identificação + Solicitante */}
-        <CamposComuns form={form} set={set} categoria={form.categoria} podePreAprovada={podePreAprovada} />
+        <CamposComuns form={form} set={set} categoria={form.categoria} podePreAprovada={podePreAprovada} tipoTravado={Boolean(edicao)} />
 
         {/* Campos dinâmicos por categoria */}
         {form.categoria === 'rede_externa' && (
@@ -1227,7 +1321,17 @@ export function GmudNewScreen() {
             onCancelar={() => setConfirmandoAbertura(false)}
             onConfirmar={() => {
               setConfirmandoAbertura(false)
-              handleSubmit(true)
+              handleSubmit(true, true)
+            }}
+          />
+        ) : null}
+
+        {confirmandoSemClientes ? (
+          <GmudConfirmarSemClientes
+            onCancelar={() => setConfirmandoSemClientes(false)}
+            onConfirmar={() => {
+              setConfirmandoSemClientes(false)
+              handleSubmit(false, true)
             }}
           />
         ) : null}
@@ -1269,7 +1373,7 @@ export function GmudNewScreen() {
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-neutral-900 shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {mutation.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Zap className="size-4" aria-hidden />}
-                {mutation.isPending ? 'Abrindo no Elleven…' : textoDoBotaoAbrir(protocolosAAbrir)}
+                {mutation.isPending ? (edicao ? 'Salvando…' : 'Abrindo no Elleven…') : edicao ? 'Salvar alterações' : textoDoBotaoAbrir(protocolosAAbrir)}
               </button>
             )}
           </div>
@@ -1299,6 +1403,7 @@ export function GmudNewScreen() {
               form,
               form.categoria === 'sistemas_internos' ? siData : null,
               form.categoria === 'sistemas_externos' ? seData : null,
+              impactoMascara,
             )}
           </pre>
           <p className="mt-2 text-[11px] text-on-surface-variant/70">
@@ -1313,10 +1418,10 @@ export function GmudNewScreen() {
           <GmudRevisaoBarra
             pendencias={pendenciasDetalhe.length}
             atencoes={atencoesDoFormulario(form)}
-            textoBotao={textoDoBotaoAbrir(protocolosAAbrir)}
+            textoBotao={edicao ? 'Salvar alterações' : textoDoBotaoAbrir(protocolosAAbrir)}
             enviando={mutation.isPending}
             podeEnviar={canSubmit}
-            onCancelar={() => navigate('/gmud')}
+            onCancelar={() => navigate(edicao ? `/gmud/${edicao.protocol}` : '/gmud')}
             onVoltar={() => irParaEtapa(etapa - 1)}
           />
         ) : null}

@@ -4,7 +4,7 @@ import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
 export type AreaApprovalStatus = 'pendente' | 'aprovada' | 'negada'
 export type GmudAreasStatus = 'nao_aplicavel' | AreaApprovalStatus
 
-/** Situação de uma área no detalhe da GMUD (sem códigos de aprovação). */
+/** Situação de uma área no detalhe da GMUD. */
 export type GmudAreaApproval = {
   id: number
   areaId: number
@@ -15,41 +15,24 @@ export type GmudAreaApproval = {
   decidedAt: string | null
   motivo: string | null
   pessoas: Array<{ email: string; nome: string }>
-}
-
-export type AreaApprovalState = 'pending' | 'decided' | 'expired' | 'closed'
-
-export type AreaApprovalInfo = {
-  state: AreaApprovalState
-  area: string
-  approver: string
-  decision: AreaApprovalStatus | null
-  decidedByName: string | null
-  decidedAt: string | null
-  gmud: {
-    protocolo: number
-    titulo: string
-    tipo: string
-    categoria: string
-    descricao: string
-    popSite: string
-    /** Abrangência na rede já formatada (ponto de acesso · slot · PON · splitter); vazio = site inteiro. */
-    escopoRede?: string
-    /** Clientes ponto a ponto e fibra apagada informados à mão. */
-    clientesManuais?: string
-    solicitante: string
-    dataInicio: string
-    horaInicio: string
-    dataFim: string
-    horaFim: string
-  }
+  /** Quem está vendo responde por esta área e ela ainda está pendente: mostra Aprovar/Reprovar. */
+  podeDecidir?: boolean
 }
 
 export type AreaApprovalOutcome = {
   decision: 'aprovada' | 'negada'
   area: string
   areasStatus: GmudAreasStatus
+  /** Reprovou: o protocolo foi cancelado no Elleven? Null na aprovação. */
   canceladoNoElleven: boolean | null
+}
+
+/** Pedido de área esperando a decisão de quem está logado (sino da plataforma). */
+export type MyPendingAreaApproval = {
+  protocol: number
+  areaId: number
+  areaLabel: string
+  titulo: string
 }
 
 async function parse<T>(response: Response, fallback: string): Promise<T> {
@@ -65,35 +48,23 @@ async function parse<T>(response: Response, fallback: string): Promise<T> {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
-/** O código vai no fragmento (#t=...): o navegador não o envia ao servidor nem aparece em logs de acesso. */
-export function readApprovalTokenFromHash(hash: string): string {
-  return new URLSearchParams(hash.replace(/^#/, '')).get('t')?.trim() ?? ''
+/** Quem responde pela área aprova ou reprova dentro da GMUD (reprovar exige motivo). */
+export async function decideAreaApproval(
+  protocol: number,
+  areaId: number,
+  input: { decision: 'aprovada' | 'negada'; motivo?: string },
+): Promise<AreaApprovalOutcome> {
+  const response = await fetchWithSessionAuth(
+    `${env.localBffUrl}/api/gmud/${protocol}/area-approvals/${areaId}/decide`,
+    { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(input) },
+  )
+  return parse<AreaApprovalOutcome>(response, 'Não foi possível registrar a decisão da área.')
 }
 
-/**
- * Endpoints PÚBLICOS: a pessoa chega pelo link do e-mail, sem login. Por isso não usam a sessão.
- * O código vai no corpo (POST), nunca na URL.
- */
-export async function fetchAreaApprovalInfo(token: string): Promise<AreaApprovalInfo> {
-  const response = await fetch(`${env.localBffUrl}/api/gmud/area-approval/info`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ token }),
-  })
-  return parse<AreaApprovalInfo>(response, 'Não foi possível abrir este pedido de aprovação.')
-}
-
-export async function submitAreaApproval(input: {
-  token: string
-  decision: 'aprovada' | 'negada'
-  motivo?: string
-}): Promise<AreaApprovalOutcome> {
-  const response = await fetch(`${env.localBffUrl}/api/gmud/area-approval/decide`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(input),
-  })
-  return parse<AreaApprovalOutcome>(response, 'Não foi possível registrar a decisão.')
+export async function fetchMyPendingAreaApprovals(): Promise<MyPendingAreaApproval[]> {
+  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/gmud/area-approvals/mine`)
+  const data = await parse<{ items: MyPendingAreaApproval[] }>(response, 'Falha ao carregar suas aprovações pendentes.')
+  return data.items
 }
 
 export type ApprovalAreasCheck = {

@@ -7,7 +7,7 @@ import type {
   GmudRedeExternaImpactoData,
 } from '@/features/gmud/model/gmudForm'
 
-export type CreateGmudResult = { id: number | null; voalleProtocol: number | null }
+export type CreateGmudResult = { id: number | null; voalleProtocol: number | null; camposAlterados?: string[] }
 
 /**
  * Registra a GMUD no nosso banco (campos do formulário). O protocolo já foi aberto no Elleven
@@ -18,6 +18,8 @@ export async function createGmud(
   form: GmudFormState & {
     voalleProtocol: string
     assignmentId?: number | null
+    /** Edição de GMUD existente (antes da decisão do Comitê): não abre nem reaprova nada. */
+    edicao?: boolean
     categoriaData?: GmudSistemasInternosData | GmudSistemasExternosData | GmudRedeExternaImpactoData | null
   },
 ): Promise<CreateGmudResult> {
