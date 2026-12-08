@@ -54,6 +54,11 @@ export function gmudPodeCancelar(g: Pick<GmudListItem, 'extra' | 'conclusionDate
   return g.extra != null && !gmudEncerrada(g)
 }
 
+/** O AUTOR só cancela antes da execução começar; em execução, só o Comitê (ou quem aprova) cancela. */
+export function gmudAutorPodeCancelar(g: Pick<GmudListItem, 'extra' | 'conclusionDate'> & { status?: string | null }): boolean {
+  return gmudPodeCancelar(g) && g.extra?.statusExec !== 'em_execucao'
+}
+
 /** Rótulo do motivo de encerramento, quando houver. */
 export function gmudEncerramentoLabel(g: Pick<GmudListItem, 'extra'>): string | null {
   switch (g.extra?.ellevenEncerradoStatus) {

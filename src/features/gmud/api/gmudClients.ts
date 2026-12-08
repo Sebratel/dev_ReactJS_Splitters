@@ -91,7 +91,7 @@ export type GmudImpactedClientsList = {
 }
 
 export async function fetchGmudImpactedClients(
-  input: { popSite: string; escopoRotas: unknown[]; clientesSemSplitter: unknown[] },
+  input: { popSite: string; escopoRotas: unknown[]; escopoSiteInteiro: boolean; clientesSemSplitter: unknown[] },
   signal?: AbortSignal,
 ): Promise<GmudImpactedClientsList> {
   const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/gmud/clientes-impactados/lista`, {

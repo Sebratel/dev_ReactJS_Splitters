@@ -20,3 +20,17 @@ export function ehSomenteCancelamento(body) {
   const vazio = (v) => v === undefined || v === null || v === '';
   return vazio(b.statusComite) && vazio(b.statusExec) && vazio(b.dataCab) && vazio(b.rnc);
 }
+
+/**
+ * Estado em que o AUTOR ainda pode cancelar sozinho: protocolo aberto e execução não iniciada.
+ * Encerrada, em execução ou concluída: só o Comitê (ou quem aprova) cancela. Devolve o motivo ou null.
+ */
+export function motivoAutorNaoPodeCancelar(request) {
+  if (!request) return 'GMUD não encontrada.';
+  if (request.ellevenEncerradoEm) return 'A GMUD já foi encerrada e não pode mais ser cancelada.';
+  const exec = String(request.statusExec ?? '').trim();
+  if (exec === 'em_execucao' || exec === 'concluida') {
+    return 'A GMUD já está em execução ou concluída: somente o Comitê pode cancelá-la.';
+  }
+  return null;
+}

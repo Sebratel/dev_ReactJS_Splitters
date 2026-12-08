@@ -24,3 +24,13 @@ test('só cancelamento: aceita encerrar como cancelada e nada mais', () => {
   assert.equal(ehSomenteCancelamento({ statusComite: 'aprovada' }), false);
   assert.equal(ehSomenteCancelamento(undefined), false);
 });
+
+test('autor só cancela com o protocolo aberto e a execução não iniciada', async () => {
+  const { motivoAutorNaoPodeCancelar } = await import('./gmudAutorCancela.js');
+  assert.equal(motivoAutorNaoPodeCancelar({ statusExec: 'pendente' }), null);
+  assert.equal(motivoAutorNaoPodeCancelar({ statusExec: null }), null);
+  assert.match(motivoAutorNaoPodeCancelar(null), /não encontrada/);
+  assert.match(motivoAutorNaoPodeCancelar({ ellevenEncerradoEm: '2026-12-01' }), /encerrada/);
+  assert.match(motivoAutorNaoPodeCancelar({ statusExec: 'em_execucao' }), /Comitê/);
+  assert.match(motivoAutorNaoPodeCancelar({ statusExec: 'concluida' }), /Comitê/);
+});
