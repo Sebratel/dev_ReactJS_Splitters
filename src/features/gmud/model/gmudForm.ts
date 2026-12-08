@@ -123,8 +123,13 @@ export const GMUD_CLIENTES_MANUAIS_MAX = 2000
 export type GmudRedeExternaImpactoData = {
   tipoIndisponibilidade: string
   duracaoEstimada: string
-  /** Abrangência em rotas (ponto de acesso/slot/PON/splitter) dentro do POP/Site; ausente = site inteiro. */
+  /** Abrangência em rotas (ponto de acesso/slot/PON/splitter) dentro do POP/Site. */
   escopoRotas?: GmudEscopoRede[]
+  /**
+   * true = a GMUD vale para o POP/Site inteiro. false (formulário novo) = só as rotas e os clientes escolhidos
+   * à mão; escolher apenas o POP/Site não impacta ninguém. Ausente (GMUDs antigas) = site inteiro.
+   */
+  escopoSiteInteiro?: boolean
   /** Clientes corporativos ponto a ponto e de fibra apagada escolhidos no Elleven (entram nos afetados pelo contrato). */
   clientesSemSplitter?: GmudClienteSemSplitter[]
   /** Observação em texto livre sobre esses clientes. */
@@ -145,16 +150,20 @@ export function redeExternaImpactoData(form: Pick<GmudFormState, 'impactoParada'
 
 /** `categoria_data` da Rede Externa: impacto de parada + afunilamento na rede; null quando não há nenhum. */
 export function redeExternaCategoriaData(
-  form: Pick<GmudFormState, 'impactoParada' | 'tipoIndisponibilidade' | 'duracaoEstimada' | 'escopoRotas' | 'clientesManuais' | 'clientesSemSplitter'>,
+  form: Pick<GmudFormState, 'impactoParada' | 'tipoIndisponibilidade' | 'duracaoEstimada' | 'escopoRotas' | 'clientesManuais' | 'clientesSemSplitter'> &
+    Partial<Pick<GmudFormState, 'escopoSiteInteiro'>>,
 ): GmudRedeExternaImpactoData | null {
   const impacto = redeExternaImpactoData(form)
   const rotas = normalizeEscopoRotas(form.escopoRotas)
   const manuais = (form.clientesManuais ?? '').trim().slice(0, GMUD_CLIENTES_MANUAIS_MAX)
   const semSplitter = normalizeClientesSemSplitter(form.clientesSemSplitter)
-  if (!impacto && rotas.length === 0 && manuais === '' && semSplitter.length === 0) return null
+  const siteInteiro = typeof form.escopoSiteInteiro === 'boolean' ? form.escopoSiteInteiro : null
+  if (!impacto && rotas.length === 0 && manuais === '' && semSplitter.length === 0 && siteInteiro === null) return null
   return {
     tipoIndisponibilidade: impacto?.tipoIndisponibilidade ?? '',
     duracaoEstimada: impacto?.duracaoEstimada ?? '',
+    // Sempre explícito no formulário novo: é o que separa "site inteiro de propósito" das GMUDs antigas.
+    ...(siteInteiro !== null ? { escopoSiteInteiro: siteInteiro } : {}),
     ...(rotas.length > 0 ? { escopoRotas: rotas } : {}),
     ...(semSplitter.length > 0 ? { clientesSemSplitter: semSplitter } : {}),
     ...(manuais !== '' ? { clientesManuais: manuais } : {}),
@@ -231,8 +240,10 @@ export type GmudFormState = {
   titulo: string
   descricao: string
   popSite: string
-  /** Rede Externa: afunilamento opcional dentro do POP/Site (ponto de acesso, slot, PON, splitter). */
+  /** Rede Externa: afunilamento dentro do POP/Site (ponto de acesso, slot, PON, splitter). */
   escopoRotas: GmudEscopoRede[]
+  /** Rede Externa: marca que a GMUD impacta o POP/Site inteiro. Desligado: só rotas e clientes escolhidos. */
+  escopoSiteInteiro: boolean
   solicitanteNome: string
   solicitanteEmail: string
   areaSolicitante: string
@@ -323,6 +334,11 @@ export function minDataProgramada(hoje: Date = new Date()): string {
   return toYmd(d)
 }
 
+/** Pré-aprovada é rotina e não passa por apresentação: vale a partir de hoje (`yyyy-MM-dd`). */
+export function minDataPreAprovada(hoje: Date = new Date()): string {
+  return toYmd(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()))
+}
+
 function formatYmdBr(ymd: string): string {
   const [y, m, d] = ymd.split('-')
   return `${d}/${m}/${y}`
@@ -353,11 +369,20 @@ export function validateGmudFormBySection(
     req(fim > inicio, 'Fim da janela deve ser depois do início', 'Janela de mudança')
   }
 
-  if ((form.tipo === 'Programada' || form.tipo === GMUD_TIPO_PRE_APROVADA) && form.dataInicio !== '') {
+  if (form.tipo === 'Programada' && form.dataInicio !== '') {
     const minimo = minDataProgramada()
     req(
       form.dataInicio >= minimo,
       `Data de início da GMUD ${form.tipo}: a partir de ${formatYmdBr(minimo)} (apresentação na terça + 7 dias)`,
+      'Janela de mudança',
+    )
+  }
+
+  if (form.tipo === GMUD_TIPO_PRE_APROVADA && form.dataInicio !== '') {
+    const minimo = minDataPreAprovada()
+    req(
+      form.dataInicio >= minimo,
+      `Data de início da GMUD ${form.tipo}: a partir de hoje (${formatYmdBr(minimo)})`,
       'Janela de mudança',
     )
   }
@@ -443,6 +468,7 @@ export function emptyGmudForm(prefillEmail = '', prefillName = ''): GmudFormStat
     descricao: '',
     popSite: '',
     escopoRotas: [],
+    escopoSiteInteiro: false,
     solicitanteNome: prefillName,
     solicitanteEmail: prefillEmail,
     areaSolicitante: '',

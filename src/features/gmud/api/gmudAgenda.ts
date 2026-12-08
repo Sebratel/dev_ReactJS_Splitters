@@ -85,3 +85,19 @@ export async function sendGmudReport(input: {
     throw error
   }
 }
+
+/**
+ * Guarda o relato também na linha do tempo da GMUD (o Elleven é a fonte, mas a plataforma não o lê de volta).
+ * Falha aqui nunca desfaz o relato já enviado ao protocolo.
+ */
+export async function registrarRelatoGmud(protocol: number, texto: string): Promise<void> {
+  try {
+    await fetchWithSessionAuth(`${env.localBffUrl}/api/gmud/${protocol}/relato`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texto }),
+    })
+  } catch {
+    // melhor esforço
+  }
+}

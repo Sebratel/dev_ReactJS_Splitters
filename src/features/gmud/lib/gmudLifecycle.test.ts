@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gmudCancelada, gmudEncerrada, gmudPodeAvaliar } from '@/features/gmud/lib/gmudLifecycle'
+import { gmudCancelada, gmudEhAutor, gmudEncerrada, gmudPodeAvaliar, gmudPodeEditar } from '@/features/gmud/lib/gmudLifecycle'
 
 const extra = (statusComite: string) => ({ statusComite }) as never
 
@@ -15,5 +15,34 @@ describe('GMUD cancelada no Voalle', () => {
     const g = { extra: extra('pendente'), conclusionDate: null, status: 'Em andamento' }
     expect(gmudCancelada(g)).toBe(false)
     expect(gmudPodeAvaliar(g)).toBe(true)
+  })
+})
+
+describe('autor da GMUD', () => {
+  const req = { createdByEmail: 'Ana@sebratel.com.br', solicitanteEmail: 'beto@sebratel.com.br' }
+
+  it('quem abriu e o solicitante contam como autor, sem diferenciar maiúsculas', () => {
+    expect(gmudEhAutor(req, 'ana@sebratel.com.br')).toBe(true)
+    expect(gmudEhAutor(req, ' BETO@sebratel.com.br ')).toBe(true)
+  })
+
+  it('outra pessoa, e-mail vazio ou GMUD sem dados não são autor', () => {
+    expect(gmudEhAutor(req, 'outro@sebratel.com.br')).toBe(false)
+    expect(gmudEhAutor(req, '')).toBe(false)
+    expect(gmudEhAutor(null, 'ana@sebratel.com.br')).toBe(false)
+    expect(gmudEhAutor({ createdByEmail: null, solicitanteEmail: null }, 'ana@sebratel.com.br')).toBe(false)
+  })
+})
+
+describe('editar antes da decisão do Comitê', () => {
+  const aberta = { conclusionDate: null }
+  it('só enquanto o Comitê está pendente e o protocolo aberto', () => {
+    expect(gmudPodeEditar({ ...aberta, extra: extra('pendente') })).toBe(true)
+    expect(gmudPodeEditar({ ...aberta, extra: extra('aprovada') })).toBe(false)
+    expect(gmudPodeEditar({ ...aberta, extra: extra('negada') })).toBe(false)
+    expect(gmudPodeEditar({ conclusionDate: '2026-12-01', extra: extra('pendente') })).toBe(false)
+  })
+  it('GMUD legada (sem registro na plataforma) não edita', () => {
+    expect(gmudPodeEditar({ ...aberta, extra: null })).toBe(false)
   })
 })

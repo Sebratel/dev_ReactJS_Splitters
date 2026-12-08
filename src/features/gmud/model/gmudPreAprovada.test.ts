@@ -3,6 +3,7 @@ import {
   GMUD_TIPO_OPTIONS,
   GMUD_TIPO_PRE_APROVADA,
   emptyGmudForm,
+  minDataPreAprovada,
   minDataProgramada,
   validateGmudForm,
   type GmudFormState,
@@ -49,9 +50,11 @@ describe('GMUD Pré-aprovada no formulário', () => {
     expect(faltas(redeExternaCompleta({ repeticaoVezes: '0' })).some((m) => /Repetição/.test(m))).toBe(true)
   })
 
-  it('mantém a antecedência mínima da Programada para a primeira ocorrência', () => {
+  it('não exige a antecedência da Programada: vale a partir de hoje', () => {
+    const hoje = minDataPreAprovada()
+    expect(faltas(redeExternaCompleta({ dataInicio: hoje, dataFim: hoje })).some((m) => m.includes('a partir de'))).toBe(false)
     const msgs = faltas(redeExternaCompleta({ dataInicio: '2000-01-01', dataFim: '2000-01-02' }))
-    expect(msgs.some((m) => m.includes('GMUD Pré-aprovada') && m.includes('a partir de'))).toBe(true)
+    expect(msgs.some((m) => m.includes('GMUD Pré-aprovada') && m.includes('a partir de hoje'))).toBe(true)
   })
 
   it('está disponível nas três categorias (sem erro de categoria; só vale a repetição)', () => {

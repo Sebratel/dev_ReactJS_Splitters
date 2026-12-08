@@ -10,7 +10,7 @@ import {
   quemAprovaAGmud,
 } from '@/features/gmud/lib/gmudRevisao'
 import { pendenciasDaEtapa, type WizardStep } from '@/features/gmud/lib/gmudWizard'
-import { formatEscopoRotas } from '@/features/gmud/model/gmudEscopoRede'
+import { abrangenciaTexto } from '@/features/gmud/model/gmudEscopoRede'
 import {
   collectAmbienteAfetado,
   type GmudFormState,
@@ -87,12 +87,12 @@ function DadosOQueSeraFeito({ form, siData, seData }: Dados) {
       </>
     )
   }
-  const escopo = formatEscopoRotas(form.escopoRotas)
+  const escopo = abrangenciaTexto(form)
   const clientes = form.clientesSemSplitter.length
   return (
     <>
       <Dado rotulo="POP/site" valor={form.popSite} />
-      <Dado rotulo="Abrangência" valor={escopo !== '' ? escopo : form.popSite.trim() !== '' ? 'POP/site inteiro' : ''} />
+      <Dado rotulo="Abrangência" valor={escopo !== '' ? escopo : form.popSite.trim() !== '' ? 'Nenhum cliente da rede (só os escolhidos)' : ''} />
       <Dado rotulo="Ambiente afetado" valor={collectAmbienteAfetado(form).join(', ')} />
       <Dado rotulo="Ponto a ponto ou fibra apagada" valor={clientes > 0 ? `${clientes} escolhido${clientes === 1 ? '' : 's'}` : 'Nenhum escolhido'} />
     </>

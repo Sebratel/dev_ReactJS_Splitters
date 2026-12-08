@@ -55,6 +55,9 @@ const GmudPage = lazy(() =>
 const GmudNewPage = lazy(() =>
   import('@/pages/GmudNewPage').then((m) => ({ default: m.GmudNewPage })),
 )
+const GmudEditPage = lazy(() =>
+  import('@/pages/GmudEditPage').then((m) => ({ default: m.GmudEditPage })),
+)
 const GmudIndicatorsPage = lazy(() =>
   import('@/pages/GmudIndicatorsPage').then((m) => ({ default: m.GmudIndicatorsPage })),
 )
@@ -201,6 +204,18 @@ export const router = createBrowserRouter([
             // agora aprova dentro da GMUD. Cai na lista, com login.
             path: 'gmud/aprovar-area',
             element: <Navigate to="/gmud" replace />,
+          },
+          {
+            path: 'gmud/:protocol/editar',
+            element: (
+              <PermissionGuard
+                permission="canViewGmud"
+                allowAdmin
+                description="Seu perfil não possui acesso ao módulo de GMUD."
+              >
+                <GmudRoute animate={false}><GmudEditPage /></GmudRoute>
+              </PermissionGuard>
+            ),
           },
           {
             path: 'gmud/:protocol',

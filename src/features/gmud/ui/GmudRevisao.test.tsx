@@ -58,7 +58,7 @@ const naLinha = (nome: string) => within(linha(nome))
 
 describe('GmudRevisao (compacta)', () => {
   it('uma linha por etapa, com os dados principais na própria linha', () => {
-    renderRevisao(form())
+    renderRevisao(form({ escopoSiteInteiro: true }))
     expect(screen.getAllByRole('heading', { level: 3 }).slice(0, 4).map((h) => h.textContent)).toEqual([
       'Identificação', 'O que será feito', 'Impacto e execução', 'Aprovadores e janela',
     ])
@@ -70,7 +70,7 @@ describe('GmudRevisao (compacta)', () => {
 
     const feito = naLinha('O que será feito')
     expect(feito.getByText('POP Centro')).toBeInTheDocument()
-    expect(feito.getByText('POP/site inteiro')).toBeInTheDocument()
+    expect(feito.getByText('POP/Site inteiro')).toBeInTheDocument()
     expect(feito.getByText('OLT, Backbone')).toBeInTheDocument()
     expect(feito.getByText('Nenhum escolhido')).toBeInTheDocument()
 
@@ -82,6 +82,11 @@ describe('GmudRevisao (compacta)', () => {
     expect(aprov.getByText('Terça 24/11, 22:00 até quarta 25/11, 01:00')).toBeInTheDocument()
     expect(aprov.getByText('3 h de duração')).toBeInTheDocument()
     expect(aprov.getByText('Comitê e, em paralelo, T&TI/COR, T&TI/CGR')).toBeInTheDocument()
+  })
+
+  it('só o POP/Site, sem rota nem marca de site inteiro, não impacta cliente da rede', () => {
+    renderRevisao(form())
+    expect(naLinha('O que será feito').getByText('Nenhum cliente da rede (só os escolhidos)')).toBeInTheDocument()
   })
 
   it('valor longo é cortado na tela e fica inteiro no title', () => {
