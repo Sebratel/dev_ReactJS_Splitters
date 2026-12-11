@@ -93,7 +93,7 @@ import {
   requireSplittersAdminAccess,
   requireSplittersPermission,
 } from './firebaseAdminAuth.js';
-import { hubOnlyActive, hubSsoConfigured, verifyHubLaunchToken } from './hubSso.js';
+import { hubAppId, hubOnlyActive, hubSsoConfigured, verifyHubLaunchToken } from './hubSso.js';
 import {
   readIsaPromptConfig,
   resetIsaPromptConfig,
@@ -184,6 +184,7 @@ import {
   isPlanningAssistantConfigured as isGeminiConfigured,
 } from './gmudFlowchartAI.js';
 import {
+  buildGmudHubUrl,
   buildGmudUrl,
   deriveApprovalAreas,
   papelDaArea,
@@ -1395,7 +1396,7 @@ app.get('/api/hub/session', async (req, res) => {
 // Público: a tela precisa saber, antes do login, se o "só pelo Hub" está valendo.
 app.get('/api/auth/config', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ hubSso: hubSsoConfigured(), hubOnly: hubOnlyActive() });
+  res.json({ hubSso: hubSsoConfigured(), hubOnly: hubOnlyActive(), hubAppId: hubSsoConfigured() ? hubAppId() : null });
 });
 
 // Troca o token de 5 min do Hub por um token personalizado do Firebase.
@@ -4950,7 +4951,11 @@ async function notifyGmudAreaApprovalWebhook({ gmud, approvals = [], avisos = []
   const webhookUrl = (process.env.N8N_GMUD_APPROVAL_WEBHOOK_URL ?? '').trim();
   if (webhookUrl === '') return;
   const baseUrl = (process.env.APP_BASE_URL ?? '').trim();
-  const gmudUrl = buildGmudUrl(baseUrl, gmud.voalleProtocol);
+  // Com HUB_ONLY o Splitters só abre pelo Hub Apps: o link do e-mail e do aviso vai para o Hub, que abre a GMUD.
+  const hubUrl = (process.env.HUB_URL ?? '').trim() || 'https://hub-apps.sebratel.net.br';
+  const gmudUrl =
+    (hubOnlyActive() ? buildGmudHubUrl(hubUrl, hubAppId(), gmud.voalleProtocol) : null) ??
+    buildGmudUrl(baseUrl, gmud.voalleProtocol);
   const approvers = approvals.flatMap((a) =>
     a.pessoas.map((p) => ({
       email: p.email,
