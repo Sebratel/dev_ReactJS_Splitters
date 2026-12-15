@@ -1982,7 +1982,7 @@ export async function listGmudUpcomingForHsm(daysAhead = 7) {
   const days = Math.max(1, Math.min(30, Number(daysAhead) || 7));
   const [rows] = await pool.query(
     `SELECT voalle_protocol, titulo, tipo, categoria, pop_site, categoria_data,
-            data_inicio, hora_inicio, data_fim, hora_fim
+            data_inicio, hora_inicio, data_fim, hora_fim, elleven_encerrado_em
      FROM ${TABLE}
      WHERE ${APROVADA_FINAL_SQL}
        AND pop_site IS NOT NULL
@@ -1990,19 +1990,26 @@ export async function listGmudUpcomingForHsm(daysAhead = 7) {
        AND DATE(data_inicio) = DATE_ADD(CURDATE(), INTERVAL ? DAY)`,
     [days],
   );
-  return rows.map((r) => ({
-    voalleProtocol: Number(r.voalle_protocol),
-    titulo: r.titulo ?? '',
-    tipo: r.tipo ?? '',
-    categoria: r.categoria ?? '',
-    popSite: (r.pop_site ?? '').trim(),
-    // Afunilamento por rota (ponto de acesso/slot/PON/splitter); lista vazia = site inteiro.
-    escopoRotas: normalizeEscopoRotas(parseJsonColumn(r.categoria_data)),
-    dataInicio: toDateStr(r.data_inicio) ?? '',
-    horaInicio: r.hora_inicio ?? '',
-    dataFim: toDateStr(r.data_fim) ?? '',
-    horaFim: r.hora_fim ?? '',
-  }));
+  return rows.map((r) => {
+    const categoriaData = parseJsonColumn(r.categoria_data);
+    return {
+      voalleProtocol: Number(r.voalle_protocol),
+      titulo: r.titulo ?? '',
+      tipo: r.tipo ?? '',
+      categoria: r.categoria ?? '',
+      popSite: (r.pop_site ?? '').trim(),
+      // Afunilamento por rota (ponto de acesso/slot/PON/splitter). Sem rotas, ver origemClientesHsm.
+      escopoRotas: normalizeEscopoRotas(categoriaData),
+      // false = formulário novo sem "site inteiro" marcado; ausente = GMUD antiga.
+      escopoSiteInteiro: categoriaData?.escopoSiteInteiro,
+      // Cancelada, negada ou concluída no Elleven: recebeHsmCorporativo tira do aviso.
+      ellevenEncerradoEm: r.elleven_encerrado_em ?? null,
+      dataInicio: toDateStr(r.data_inicio) ?? '',
+      horaInicio: r.hora_inicio ?? '',
+      dataFim: toDateStr(r.data_fim) ?? '',
+      horaFim: r.hora_fim ?? '',
+    };
+  });
 }
 
 /** Marca o fluxograma como deletado (soft delete). */

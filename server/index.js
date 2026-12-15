@@ -198,6 +198,7 @@ import {
   validarEscopoClientes,
 } from './lib/gmudEscopoClientes.js';
 import { camposAlterados, motivoSemEdicao } from './lib/gmudEdicao.js';
+import { origemClientesHsm, recebeHsmCorporativo } from './lib/gmudCorporateHsm.js';
 import {
   MASSIVA_FINALIZE_MODES,
   cleanupMassivaAffected,
@@ -6712,7 +6713,8 @@ app.get('/api/gmud/corporate-hsm-preview', async (req, res) => {
 
     const daysAhead = Math.max(1, Math.min(30, Number.parseInt(String(req.query.daysAhead ?? '7'), 10) || 7));
 
-    const gmudRows = await listGmudUpcomingForHsm(daysAhead);
+    // Só GMUD de rede ainda aberta (cancelada no Elleven ou de Sistemas com POP/Site gravado não avisa ninguém).
+    const gmudRows = (await listGmudUpcomingForHsm(daysAhead)).filter(recebeHsmCorporativo);
 
     if (!gmudRows.length) {
       return res.json({ success: true, gmudCount: 0, data: [] });
@@ -6785,11 +6787,15 @@ app.get('/api/gmud/corporate-hsm-preview', async (req, res) => {
         let clientes = [];
         try {
           const rotas = gmud.escopoRotas ?? [];
-          const { rows } = rotas.length > 0
-            ? await pool.query(scopedQuery, [gmud.popSite, [...new Set(rotas.map((r) => r.apCode))]])
-            : await pool.query(corporateQuery, [gmud.popSite, CORPORATE_INSIGNIAS]);
+          // Mesma regra da lista que a tela mostra: só o POP/Site, sem "site inteiro" marcado, não impacta ninguém.
+          const origem = origemClientesHsm(gmud);
+          const { rows } = origem === 'nenhum'
+            ? { rows: [] }
+            : origem === 'rotas'
+              ? await pool.query(scopedQuery, [gmud.popSite, [...new Set(rotas.map((r) => r.apCode))]])
+              : await pool.query(corporateQuery, [gmud.popSite, CORPORATE_INSIGNIAS]);
           const seen = new Set();
-          for (const r of rotas.length > 0 ? rows.filter((row) => rowMatchesEscopoRotas(row, rotas)) : rows) {
+          for (const r of origem === 'rotas' ? rows.filter((row) => rowMatchesEscopoRotas(row, rotas)) : rows) {
             const cliente = {
               nome: (r.nome ?? '').trim(),
               telefone: (r.telefone ?? '').trim(),
