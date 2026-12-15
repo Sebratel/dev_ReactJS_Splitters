@@ -157,6 +157,7 @@ import {
   deleteGmudFlowchart,
   getAllTeamApprovers,
   addTeamApprover,
+  getConfigListKey,
   removeTeamApprover,
   resolveAreasWithApprovers,
   ensureGmudCorItem,
@@ -175,7 +176,13 @@ import {
   assertGmudCommitteeMember,
   listGmudsForClientSync,
 } from './gmudStore.js';
-import { changesCommitteeDecision, isGmudAprovadaFinal, podeDecidirComoComite } from './lib/gmudCommittee.js';
+import {
+  assertPodeGerirLista,
+  changesCommitteeDecision,
+  COMMITTEE_LIST_KEY,
+  isGmudAprovadaFinal,
+  podeDecidirComoComite,
+} from './lib/gmudCommittee.js';
 import { aggregatePlatform, aggregateVoalle } from './gmudIndicators.js';
 import { validateGmudDateWindow, canEditGmudRequest, safeErrorMessage as _safeErrorMessage } from './gmudValidation.js';
 import {
@@ -5411,7 +5418,12 @@ app.post('/api/gmud/team-approvers', async (req, res) => {
     const actor = await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
     const { areaId, userEmail, userDisplayName } = req.body ?? {};
     const createdBy = actor?.profile?.email || actor?.identity?.email || '';
+    const listKey = await getConfigListKey({ areaId });
+    assertPodeGerirLista(listKey, gmudCommitteeOpts(actor));
     const result = await addTeamApprover({ areaId, userEmail, userDisplayName, createdBy });
+    if (listKey === COMMITTEE_LIST_KEY) {
+      logger.info('[gmud-comite] Pessoa incluída no Comitê', { por: createdBy, email: result.userEmail });
+    }
     return res.status(201).json({ success: true, data: result });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
@@ -5425,12 +5437,17 @@ app.post('/api/gmud/team-approvers', async (req, res) => {
 // DELETE /api/gmud/team-approvers/:id — remove um aprovador.
 app.delete('/api/gmud/team-approvers/:id', async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
+    const actor = await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isFinite(id) || id <= 0) {
       return res.status(400).json({ success: false, message: 'ID inválido.' });
     }
+    const listKey = await getConfigListKey({ approverRowId: id });
+    assertPodeGerirLista(listKey, gmudCommitteeOpts(actor));
     const result = await removeTeamApprover(id);
+    if (listKey === COMMITTEE_LIST_KEY) {
+      logger.info('[gmud-comite] Pessoa retirada do Comitê', { por: gmudActorEmail(actor), linha: id });
+    }
     return res.json({ success: true, data: result });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);

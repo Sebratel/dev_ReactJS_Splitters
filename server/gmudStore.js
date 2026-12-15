@@ -1584,6 +1584,29 @@ export async function assertGmudCommitteeMember(email, { isAdmin = false } = {})
 }
 
 /** Remove um aprovador por ID. */
+/**
+ * Lista ('areas', 'comite' ou 'cor') de um item das Configurações, pelo id do item (`areaId`) ou de uma pessoa já
+ * cadastrada nele (`approverRowId`). null quando não existe. Usado para travar quem pode mexer no Comitê.
+ */
+export async function getConfigListKey({ areaId, approverRowId } = {}) {
+  await ensureTable();
+  const pool = getMysqlPool();
+  const rowId = normalizePositiveInt(approverRowId);
+  if (rowId) {
+    const [rows] = await pool.query(
+      `SELECT c.list_key FROM ${TEAM_APPROVERS_TABLE} t
+         INNER JOIN ${CONFIG_TABLE} c ON c.id = t.equipe_id
+        WHERE t.id = ? LIMIT 1`,
+      [rowId],
+    );
+    return rows[0]?.list_key ?? null;
+  }
+  const id = normalizePositiveInt(areaId);
+  if (!id) return null;
+  const [rows] = await pool.query(`SELECT list_key FROM ${CONFIG_TABLE} WHERE id = ? LIMIT 1`, [id]);
+  return rows[0]?.list_key ?? null;
+}
+
 export async function removeTeamApprover(approverRowId) {
   await ensureTable();
   const pool = getMysqlPool();
