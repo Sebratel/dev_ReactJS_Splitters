@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { camposAlterados, motivoSemEdicao } from './gmudEdicao.js';
+import { camposAlterados, motivoSemEdicao, motivoSemReenvio } from './gmudEdicao.js';
 
 const gravada = {
   titulo: 'Troca de OLT',
@@ -47,4 +47,19 @@ test('só edita enquanto o Comitê não decidiu e o protocolo está aberto', () 
   assert.match(motivoSemEdicao({ statusComite: 'negada' }), /Comitê já decidiu/);
   assert.match(motivoSemEdicao({ statusComite: 'pendente', ellevenEncerradoEm: '2026-12-01' }), /encerrada/);
   assert.match(motivoSemEdicao(null), /não encontrada/);
+});
+
+test('reenvio do formulário de criação: só preenche a linha que nasceu da decisão do Comitê', () => {
+  assert.equal(motivoSemReenvio(null), null, 'protocolo novo');
+  // GMUD aberta direto no Voalle e decidida pelo Comitê antes do formulário: sem tipo, título nem autor.
+  assert.equal(motivoSemReenvio({ statusComite: 'aprovada', tipo: null, titulo: null, createdByEmail: null }), null);
+  assert.equal(motivoSemReenvio({ statusComite: 'pendente', tipo: '', titulo: '  ', createdByEmail: '' }), null);
+});
+
+test('reenvio do formulário de criação: GMUD já registrada só muda pela edição', () => {
+  const registrada = { statusComite: 'aprovada', tipo: 'Programada', titulo: 'Troca de OLT', createdByEmail: 'autor@sebratel.com.br' };
+  assert.match(motivoSemReenvio(registrada), /já está registrada/);
+  assert.match(motivoSemReenvio({ ...registrada, statusComite: 'pendente' }), /use Editar/);
+  assert.match(motivoSemReenvio({ tipo: null, titulo: null, createdByEmail: 'autor@sebratel.com.br' }), /já está registrada/);
+  assert.match(motivoSemReenvio({ tipo: 'Emergencial', titulo: null, createdByEmail: null }), /já está registrada/);
 });

@@ -204,7 +204,7 @@ import {
   createLimitador,
   validarEscopoClientes,
 } from './lib/gmudEscopoClientes.js';
-import { camposAlterados, motivoSemEdicao } from './lib/gmudEdicao.js';
+import { camposAlterados, motivoSemEdicao, motivoSemReenvio } from './lib/gmudEdicao.js';
 import { origemClientesHsm, recebeHsmCorporativo } from './lib/gmudCorporateHsm.js';
 import {
   MASSIVA_FINALIZE_MODES,
@@ -5051,6 +5051,11 @@ app.post('/api/gmud/create', async (req, res) => {
         success: false,
         message: 'Você não tem permissão para editar a GMUD de outro usuário.',
       });
+    }
+    // Formulário de criação para GMUD já registrada não regrava nada: a mudança passa pela edição e pelas travas dela.
+    if (body.edicao !== true) {
+      const bloqueioReenvio = motivoSemReenvio(existing);
+      if (bloqueioReenvio) return res.status(409).json({ success: false, message: bloqueioReenvio });
     }
 
     // Edição (antes da decisão do Comitê): só autor, Comitê ou quem aprova; protocolo, tipo e categoria não mudam.
