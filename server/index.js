@@ -204,7 +204,15 @@ import {
   finalizeMassivaInElleven,
   nowBrazilIsoLike,
   cancelLinkedInfraProtocol,
+  cancelLinkedMassivaProtocols,
 } from './lib/massivaEllevenClose.js';
+import {
+  buildSplitterConflictMessage,
+  canOverrideSplitterConflict,
+  groupSplitterConflicts,
+  normalizeSplitterCodes,
+  SPLITTER_LOCK_TTL_SECONDS,
+} from './lib/massivaSplitterGuard.js';
 import logger, { captureConsole } from './logger.js';
 import { ROTA_POR_PPPOE_SQL, parseRotaPorPppoeBody } from './lib/rotaPorPppoe.js';
 
@@ -2199,6 +2207,86 @@ app.post('/api/massiva/clientes-em-evento', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Trava por splitter/CTO/PON (MBA-1979). Chamada pelo front ANTES de abrir no Elleven:
+//  - bloqueia (409) se já há massiva aberta no mesmo splitter ou se outra abertura está reservando-o;
+//  - admin pode passar por cima do conflito com justificativa (registrada em log);
+//  - reserva os splitters no banco por alguns minutos (chave única), liberada ao fim da abertura.
+// Sem MySQL de massivas configurado, não bloqueia (devolve skipped).
+// ---------------------------------------------------------------------------
+app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const codes = normalizeSplitterCodes(req.body?.splitterCodes);
+    if (!massivaHistoryStore.configured || codes.length === 0) {
+      return res.json({ success: true, data: { skipped: true, token: null } });
+    }
+    const perms = actor?.profile?.permissions ?? actor?.permissions ?? {};
+    const override = canOverrideSplitterConflict({
+      isAdmin: perms.isAdmin === true,
+      override: req.body?.override === true,
+      justification: req.body?.justification,
+    });
+
+    const conflicts = groupSplitterConflicts(await massivaHistoryStore.findOpenSplitterConflicts({ splitterCodes: codes }));
+    if (conflicts.length > 0 && !override) {
+      return res.status(409).json({
+        success: false,
+        code: 'splitter_conflict',
+        message: buildSplitterConflictMessage(conflicts),
+        data: { conflicts, canOverride: perms.isAdmin === true },
+      });
+    }
+
+    const token = crypto.randomUUID();
+    const locks = await massivaHistoryStore.acquireSplitterLocks({
+      splitterCodes: codes,
+      token,
+      ownerEmail: gmudActorEmail(actor),
+      ttlSeconds: SPLITTER_LOCK_TTL_SECONDS,
+    });
+    if (!locks.ok) {
+      return res.status(409).json({
+        success: false,
+        code: 'splitter_locked',
+        message: buildSplitterConflictMessage([], locks.held),
+        data: { held: locks.held },
+      });
+    }
+    if (conflicts.length > 0) {
+      logger.warn('[massiva-splitter-guard] Conflito de splitter liberado por admin.', {
+        by: gmudActorEmail(actor),
+        justification: String(req.body?.justification ?? '').trim(),
+        conflictProtocols: conflicts.map((c) => c.protocol),
+        splitterCodes: codes,
+      });
+    }
+    return res.json({ success: true, data: { token, overridden: conflicts.length > 0 } });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao reservar os splitters.'),
+    });
+  }
+});
+
+app.post('/api/massiva/splitter-guard/release', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const token = String(req.body?.token ?? '').trim();
+    if (token === '') return res.json({ success: true, data: { released: 0 } });
+    const result = await massivaHistoryStore.releaseSplitterLocks({ token });
+    return res.json({ success: true, data: { released: result.released } });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao liberar os splitters.'),
+    });
+  }
+});
+
 app.post('/api/massiva/history/open', async (req, res) => {
   try {
     await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
@@ -2873,6 +2961,28 @@ app.post('/api/massiva/finalize', async (req, res) => {
           )
         : null;
 
+    // 2c) Cancelamento reverso (MBA-1982): se o protocolo cancelado é a INFRA de massivas abertas, cancela-as também.
+    // Usa o finalize direto (não este endpoint), então não volta para a infra. Falha vira aviso.
+    const linkedMassivaCancel =
+      mode === MASSIVA_FINALIZE_MODES.CANCELAR && massivaHistoryStore.configured
+        ? await cancelLinkedMassivaProtocols(
+            {
+              infraAssignmentId: assignmentId,
+              infraProtocol: protocol,
+              description,
+              closedBy: gmudActorName(actor),
+              closedAt: nowBrazilIsoLike(),
+            },
+            {
+              getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
+              finalize: finalizeMassivaInElleven,
+              cleanup: cleanupMassivaAffected,
+              registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+              logger,
+            },
+          )
+        : null;
+
     // 3) Histórico local. Elleven já finalizou: falha aqui vira aviso, não erro.
     const closedBy = gmudActorName(actor);
     let localHistoryWarning;
@@ -2904,7 +3014,7 @@ app.post('/api/massiva/finalize', async (req, res) => {
 
     return res.json({
       success: true,
-      data: { ok: true, ...(localHistoryWarning ? { localHistoryWarning } : {}), ...(infraCancel ? { infraCancel } : {}) },
+      data: { ok: true, ...(localHistoryWarning ? { localHistoryWarning } : {}), ...(infraCancel ? { infraCancel } : {}), ...(linkedMassivaCancel ? { linkedMassivaCancel } : {}) },
     });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);

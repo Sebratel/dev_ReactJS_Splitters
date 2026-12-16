@@ -137,3 +137,53 @@ export async function cancelLinkedInfraProtocol({ protocol, description }, { get
     return { protocol: null, ok: false, reason: error?.message ?? 'erro desconhecido' };
   }
 }
+
+/**
+ * Cancelamento reverso (MBA-1982): cancelar o protocolo de INFRA cancela também as massivas abertas
+ * que apontam para ele (`infra_assignment_id`). Chamada DEPOIS de a infra ser cancelada no Elleven.
+ * Anti-laço: usa `finalize` direto (nunca o endpoint), então o cancelamento da massiva não volta para a infra.
+ * Falha em uma massiva não impede as outras. Retorna null (nada ligado) ou { cancelled: [protocolos], failed: [{ protocol, reason }] }.
+ *  - getLinked(infraAssignmentId): [{ protocol, assignmentId }] das massivas ABERTAS ligadas à infra;
+ *  - finalize({ assignmentId, description, mode }), cleanup({ protocol }), registerCancel({...}).
+ */
+export async function cancelLinkedMassivaProtocols(
+  { infraAssignmentId, infraProtocol, description, closedBy, closedAt },
+  { getLinked, finalize, cleanup, registerCancel, logger } = {},
+) {
+  try {
+    const infraId = Number(infraAssignmentId);
+    if (!(infraId > 0)) return null;
+    const linked = (await getLinked(infraId)) ?? [];
+    const targets = linked.filter(
+      (m) => Number(m?.protocol) > 0 && Number(m?.assignmentId) > 0 && Number(m.assignmentId) !== infraId,
+    );
+    if (targets.length === 0) return null;
+
+    const cancelled = [];
+    const failed = [];
+    const text = `Cancelado junto com a infra ${infraProtocol ?? infraId}: ${description}`.slice(0, 4000);
+    for (const m of targets) {
+      try {
+        const result = await finalize({ assignmentId: m.assignmentId, description: text, mode: MASSIVA_FINALIZE_MODES.CANCELAR });
+        if (!result.ok) {
+          failed.push({ protocol: m.protocol, reason: result.reason });
+          logger?.warn?.('[massiva-finalize] Infra cancelada, mas a massiva ligada não.', { infraAssignmentId: infraId, protocol: m.protocol, reason: result.reason });
+          continue;
+        }
+        await cleanup?.({ protocol: m.protocol });
+        try {
+          await registerCancel?.({ protocol: m.protocol, assignmentId: m.assignmentId, closeDescription: text, closedAt, closedBy });
+        } catch (localError) {
+          logger?.warn?.('[massiva-finalize] Massiva cancelada no Elleven, mas o histórico local falhou.', { protocol: m.protocol, error: localError?.message });
+        }
+        cancelled.push(m.protocol);
+      } catch (error) {
+        failed.push({ protocol: m.protocol, reason: error?.message ?? 'erro desconhecido' });
+      }
+    }
+    return { cancelled, failed };
+  } catch (error) {
+    logger?.warn?.('[massiva-finalize] Falha ao cancelar as massivas ligadas à infra.', { infraAssignmentId, error: error?.message });
+    return { cancelled: [], failed: [{ protocol: null, reason: error?.message ?? 'erro desconhecido' }] };
+  }
+}

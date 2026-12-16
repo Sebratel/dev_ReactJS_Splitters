@@ -146,6 +146,18 @@ export function createMassivaHistoryStore(config) {
       async getInfraLinkByProtocol() {
         return null;
       },
+      async getOpenMassivasByInfraAssignment() {
+        return [];
+      },
+      async findOpenSplitterConflicts() {
+        return [];
+      },
+      async acquireSplitterLocks() {
+        return { configured: false, ok: true, held: [] };
+      },
+      async releaseSplitterLocks() {
+        return { configured: false, released: 0 };
+      },
       async updateClassification() {
         return { configured: false, updated: 0 };
       },
@@ -277,6 +289,7 @@ export function createMassivaHistoryStore(config) {
   let hasClassificationAuditColumns = false;
   let hasAffectedVerificationColumns = false;
   let hasAffectedClientsTable = false;
+  let hasSplitterLocksTable = false;
   let hasHistoryCompleteColumn = false;
 
   /**
@@ -406,6 +419,26 @@ export function createMassivaHistoryStore(config) {
       } catch (createErr) {
         console.warn('[massiva-history] tabela massiva_affected_clients não pôde ser criada:', createErr?.message ?? createErr);
         hasAffectedClientsTable = false;
+      }
+
+      // Migração idempotente: reservas por splitter durante a abertura (MBA-1979). Chave única por
+      // splitter_code; `expires_at` evita trava eterna se o processo cair no meio da abertura.
+      try {
+        await dataPool.query(`
+          CREATE TABLE IF NOT EXISTS massiva_splitter_locks (
+            splitter_code VARCHAR(190) NOT NULL PRIMARY KEY,
+            owner_token VARCHAR(64) NOT NULL,
+            owner_email VARCHAR(255) NULL,
+            acquired_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            expires_at DATETIME NOT NULL,
+            INDEX idx_massiva_splitter_locks_token (owner_token),
+            INDEX idx_massiva_splitter_locks_expires (expires_at)
+          )
+        `);
+        hasSplitterLocksTable = true;
+      } catch (createErr) {
+        console.warn('[massiva-history] tabela massiva_splitter_locks não pôde ser criada:', createErr?.message ?? createErr);
+        hasSplitterLocksTable = false;
       }
     })().catch((error) => {
       readyPromise = null;
@@ -794,6 +827,89 @@ export function createMassivaHistoryStore(config) {
     const infraAssignmentId = normalizePositiveInt(r?.infra_assignment_id);
     if (infraAssignmentId === null) return null;
     return { infraProtocol: normalizePositiveInt(r?.infra_protocol), infraAssignmentId };
+  }
+
+  /** Massivas ABERTAS ligadas a um protocolo de infra (cancelamento reverso, MBA-1982). */
+  async function getOpenMassivasByInfraAssignment(infraAssignmentIdInput) {
+    await ensureReady();
+    if (!hasInfraProtocolColumns) return [];
+    const infraAssignmentId = normalizePositiveInt(infraAssignmentIdInput);
+    if (infraAssignmentId === null) return [];
+    const [rows] = await dataPool.query(
+      "SELECT DISTINCT protocol, assignment_id FROM massiva_history WHERE infra_assignment_id = ? AND status = 'aberta' AND protocol IS NOT NULL AND assignment_id IS NOT NULL",
+      [infraAssignmentId],
+    );
+    return (Array.isArray(rows) ? rows : []).map((r) => ({
+      protocol: normalizePositiveInt(r.protocol),
+      assignmentId: normalizePositiveInt(r.assignment_id),
+    }));
+  }
+
+  /** Massivas ABERTAS que já ocupam algum destes splitters (linhas protocol/title/opened_at/splitter_code). */
+  async function findOpenSplitterConflicts({ splitterCodes, excludeProtocol } = {}) {
+    await ensureReady();
+    const codes = Array.isArray(splitterCodes) ? splitterCodes.filter((c) => String(c ?? '').trim() !== '') : [];
+    if (codes.length === 0) return [];
+    const exclude = normalizePositiveInt(excludeProtocol);
+    const [rows] = await dataPool.query(
+      `SELECT h.protocol, h.title, h.opened_at, hs.splitter_code
+         FROM massiva_history h
+         INNER JOIN massiva_history_splitters hs ON hs.massiva_history_id = h.id
+        WHERE h.status = 'aberta' AND hs.splitter_code IN (?)${exclude !== null ? ' AND (h.protocol IS NULL OR h.protocol <> ?)' : ''}`,
+      exclude !== null ? [codes, exclude] : [codes],
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  /**
+   * Reserva os splitters para `token` por `ttlSeconds`. Atômico (transação + chave única): se algum já está
+   * reservado por OUTRO token ainda válido, nada é reservado e devolve `held`. Mesmo token renova.
+   */
+  async function acquireSplitterLocks({ splitterCodes, token, ownerEmail, ttlSeconds = 600 } = {}) {
+    await ensureReady();
+    const codes = Array.isArray(splitterCodes) ? splitterCodes.filter((c) => String(c ?? '').trim() !== '') : [];
+    if (!hasSplitterLocksTable || codes.length === 0) return { configured: hasSplitterLocksTable, ok: true, held: [] };
+    const conn = await dataPool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('DELETE FROM massiva_splitter_locks WHERE expires_at < NOW() AND splitter_code IN (?)', [codes]);
+      for (const code of [...codes].sort()) {
+        await conn.query(
+          `INSERT INTO massiva_splitter_locks (splitter_code, owner_token, owner_email, expires_at)
+           VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))
+           ON DUPLICATE KEY UPDATE
+             expires_at = IF(owner_token = VALUES(owner_token), VALUES(expires_at), expires_at),
+             owner_email = IF(owner_token = VALUES(owner_token), VALUES(owner_email), owner_email)`,
+          [code, token, ownerEmail ?? null, ttlSeconds],
+        );
+      }
+      const [heldRows] = await conn.query(
+        'SELECT splitter_code, owner_email FROM massiva_splitter_locks WHERE splitter_code IN (?) AND owner_token <> ?',
+        [codes, token],
+      );
+      if (Array.isArray(heldRows) && heldRows.length > 0) {
+        await conn.rollback();
+        return {
+          configured: true,
+          ok: false,
+          held: heldRows.map((r) => ({ splitterCode: r.splitter_code, ownerEmail: r.owner_email ?? null })),
+        };
+      }
+      await conn.commit();
+      return { configured: true, ok: true, held: [] };
+    } catch (error) {
+      try { await conn.rollback(); } catch { /* conexão já caiu */ }
+      throw error;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async function releaseSplitterLocks({ token } = {}) {
+    await ensureReady();
+    if (!hasSplitterLocksTable || !token) return { configured: hasSplitterLocksTable, released: 0 };
+    const [result] = await dataPool.query('DELETE FROM massiva_splitter_locks WHERE owner_token = ?', [token]);
+    return { configured: true, released: Number(result?.affectedRows ?? 0) };
   }
 
   /**
@@ -2506,6 +2622,10 @@ export function createMassivaHistoryStore(config) {
     registerClose,
     registerCancel,
     getInfraLinkByProtocol,
+    getOpenMassivasByInfraAssignment,
+    findOpenSplitterConflicts,
+    acquireSplitterLocks,
+    releaseSplitterLocks,
     updateClassification,
     registerAffectedClients,
     getAffectedClientsPppoeList,
