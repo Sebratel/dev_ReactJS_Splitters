@@ -392,7 +392,7 @@ export async function openMassivaFromContext(
   // andamento. A reserva vale só durante a abertura e é liberada no fim (expira sozinha se algo falhar).
   const guardToken = await reserveMassivaSplitters(
     collectSplitterCodes(inputContext.basis.topology.routes),
-    { signal },
+    { signal, override: inputContext.splitterOverride },
   )
   try {
     return await openMassivaGuarded(inputContext, signal)

@@ -84,7 +84,7 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
   // `onSettled` (sucesso ou erro), permitindo um novo envio legítimo depois.
   const submittingRef = useRef(false)
 
-  const submitOpen = () => {
+  const submitOpen = (splitterOverride?: { justification: string }) => {
     if (submittingRef.current || mutation.isPending) return
     if (readiness.status !== 'ready-to-open') return
     submittingRef.current = true
@@ -95,7 +95,11 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
           : `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
     }
     mutation.mutate(
-      { ...readiness.context, idempotencyKey: attemptKeyRef.current },
+      {
+        ...readiness.context,
+        idempotencyKey: attemptKeyRef.current,
+        ...(splitterOverride ? { splitterOverride } : {}),
+      },
       {
         onSettled: () => {
           submittingRef.current = false

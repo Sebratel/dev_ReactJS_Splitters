@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { MassivaSplitterConflictError } from '@/features/massiva/api/massivaSplitterGuard'
 import type { MassivaOpenMutationSuccessPayload } from '@/features/massiva/model/massivaOpenMutation'
 import { formatQueryError } from '@/shared/lib/formatQueryError'
 
@@ -12,8 +14,12 @@ type BottomActionBarProps = {
   successPayload: MassivaOpenMutationSuccessPayload | undefined
   apTitleByCode: Record<string, string>
   onSubmit: () => void
+  /** Admin: abre mesmo com conflito de splitter, com justificativa (mín. 10 caracteres). */
+  onSubmitOverride?: (justification: string) => void
   onDismiss: () => void
 }
+
+const MIN_OVERRIDE_JUSTIFICATION = 10
 
 export function BottomActionBar({
   summary,
@@ -26,8 +32,16 @@ export function BottomActionBar({
   successPayload,
   apTitleByCode,
   onSubmit,
+  onSubmitOverride,
   onDismiss,
 }: BottomActionBarProps) {
+  const [justification, setJustification] = useState('')
+  const conflict =
+    isError && error instanceof MassivaSplitterConflictError && error.code === 'splitter_conflict'
+      ? error
+      : null
+  const canOverride = conflict?.canOverride === true && onSubmitOverride !== undefined
+  const justificationOk = justification.trim().length >= MIN_OVERRIDE_JUSTIFICATION
   return (
     <div className="sticky bottom-0 z-20 border-t border-neutral-200/80 dark:border-white/10 bg-surface-container-lowest/95 px-3 py-3 shadow-[0_-10px_30px_-20px_rgba(15,23,42,0.2)] backdrop-blur sm:px-4 sm:py-4 lg:px-5">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -116,6 +130,32 @@ export function BottomActionBar({
           ) : null}
           {isError ? (
             <p className="mt-1 text-xs text-red-700 dark:text-red-200">{formatQueryError(error)}</p>
+          ) : null}
+          {canOverride ? (
+            <div className="mt-2 space-y-2 rounded-lg border border-amber-300/70 bg-amber-50 dark:bg-amber-950/40 p-2.5">
+              <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                Administrador: abrir mesmo assim
+              </p>
+              <label className="block text-xs text-amber-900 dark:text-amber-200" htmlFor="splitter-override-justification">
+                Justificativa (obrigatória, fica registrada)
+              </label>
+              <textarea
+                id="splitter-override-justification"
+                value={justification}
+                onChange={(e) => setJustification(e.target.value)}
+                rows={2}
+                maxLength={500}
+                className="w-full rounded-md border border-amber-300/70 bg-surface-container-lowest px-2 py-1.5 text-xs text-on-surface"
+              />
+              <button
+                type="button"
+                disabled={!justificationOk || isPending}
+                onClick={() => onSubmitOverride?.(justification.trim())}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-amber-300"
+              >
+                Abrir mesmo assim
+              </button>
+            </div>
           ) : null}
         </div>
 

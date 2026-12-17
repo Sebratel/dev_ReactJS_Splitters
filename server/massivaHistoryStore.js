@@ -158,6 +158,21 @@ export function createMassivaHistoryStore(config) {
       async releaseSplitterLocks() {
         return { configured: false, released: 0 };
       },
+      async recordCascadePending() {
+        return { configured: false, recorded: false };
+      },
+      async listCascadePending() {
+        return [];
+      },
+      async resolveCascadePending() {
+        return { configured: false };
+      },
+      async failCascadePending() {
+        return { configured: false };
+      },
+      async auditSplitterDuplicates() {
+        return [];
+      },
       async updateClassification() {
         return { configured: false, updated: 0 };
       },
@@ -290,6 +305,7 @@ export function createMassivaHistoryStore(config) {
   let hasAffectedVerificationColumns = false;
   let hasAffectedClientsTable = false;
   let hasSplitterLocksTable = false;
+  let hasCascadePendingTable = false;
   let hasHistoryCompleteColumn = false;
 
   /**
@@ -439,6 +455,32 @@ export function createMassivaHistoryStore(config) {
       } catch (createErr) {
         console.warn('[massiva-history] tabela massiva_splitter_locks não pôde ser criada:', createErr?.message ?? createErr);
         hasSplitterLocksTable = false;
+      }
+
+      // Migração idempotente: cascatas (massiva<->infra) que falharam e aguardam nova tentativa (MBA-1982).
+      // Uma linha por (kind, target_assignment_id); 'resolvida' quando a nova tentativa funciona.
+      try {
+        await dataPool.query(`
+          CREATE TABLE IF NOT EXISTS massiva_cascade_pending (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            kind VARCHAR(30) NOT NULL,
+            origin_protocol BIGINT NULL,
+            target_protocol BIGINT NULL,
+            target_assignment_id BIGINT NOT NULL,
+            description TEXT NOT NULL,
+            attempts INT NOT NULL DEFAULT 1,
+            last_error VARCHAR(500) NULL,
+            status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_massiva_cascade_target (kind, target_assignment_id),
+            INDEX idx_massiva_cascade_status (status)
+          )
+        `);
+        hasCascadePendingTable = true;
+      } catch (createErr) {
+        console.warn('[massiva-history] tabela massiva_cascade_pending não pôde ser criada:', createErr?.message ?? createErr);
+        hasCascadePendingTable = false;
       }
     })().catch((error) => {
       readyPromise = null;
@@ -903,6 +945,96 @@ export function createMassivaHistoryStore(config) {
     } finally {
       conn.release();
     }
+  }
+
+  /** Registra (ou reabre) uma cascata que falhou, para nova tentativa. kind: 'massiva_para_infra' | 'infra_para_massiva'. */
+  async function recordCascadePending({ kind, originProtocol, targetProtocol, targetAssignmentId, description, error } = {}) {
+    await ensureReady();
+    const target = normalizePositiveInt(targetAssignmentId);
+    if (!hasCascadePendingTable || target === null || !kind) return { configured: hasCascadePendingTable, recorded: false };
+    await dataPool.query(
+      `INSERT INTO massiva_cascade_pending (kind, origin_protocol, target_protocol, target_assignment_id, description, last_error)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         attempts = IF(status = 'resolvida', 1, attempts + 1),
+         status = 'pendente',
+         last_error = VALUES(last_error),
+         description = VALUES(description)`,
+      [
+        String(kind).slice(0, 30),
+        normalizePositiveInt(originProtocol),
+        normalizePositiveInt(targetProtocol),
+        target,
+        String(description ?? '').slice(0, 4000),
+        String(error ?? '').slice(0, 500) || null,
+      ],
+    );
+    return { configured: true, recorded: true };
+  }
+
+  async function listCascadePending({ limit = 50 } = {}) {
+    await ensureReady();
+    if (!hasCascadePendingTable) return [];
+    const n = Math.max(1, Math.min(200, Number(limit) || 50));
+    const [rows] = await dataPool.query(
+      "SELECT id, kind, origin_protocol, target_protocol, target_assignment_id, description, attempts, last_error, created_at FROM massiva_cascade_pending WHERE status = 'pendente' ORDER BY id ASC LIMIT ?",
+      [n],
+    );
+    return (Array.isArray(rows) ? rows : []).map((r) => ({
+      id: Number(r.id),
+      kind: String(r.kind),
+      originProtocol: normalizePositiveInt(r.origin_protocol),
+      targetProtocol: normalizePositiveInt(r.target_protocol),
+      targetAssignmentId: normalizePositiveInt(r.target_assignment_id),
+      description: String(r.description ?? ''),
+      attempts: Number(r.attempts ?? 1),
+      lastError: r.last_error ?? null,
+      createdAt: r.created_at ?? null,
+    }));
+  }
+
+  async function resolveCascadePending({ id } = {}) {
+    await ensureReady();
+    if (!hasCascadePendingTable) return { configured: false };
+    await dataPool.query("UPDATE massiva_cascade_pending SET status = 'resolvida' WHERE id = ?", [Number(id)]);
+    return { configured: true };
+  }
+
+  async function failCascadePending({ id, error } = {}) {
+    await ensureReady();
+    if (!hasCascadePendingTable) return { configured: false };
+    await dataPool.query('UPDATE massiva_cascade_pending SET attempts = attempts + 1, last_error = ? WHERE id = ?', [
+      String(error ?? '').slice(0, 500) || null,
+      Number(id),
+    ]);
+    return { configured: true };
+  }
+
+  /**
+   * Auditoria (somente leitura): splitters com mais de uma massiva ABERTA ao mesmo tempo. Não há índice único
+   * porque o mesmo splitter se repete legitimamente no histórico (massivas já encerradas).
+   */
+  async function auditSplitterDuplicates() {
+    await ensureReady();
+    const [rows] = await dataPool.query(
+      `SELECT hs.splitter_code, h.protocol, h.title, h.opened_at
+         FROM massiva_history_splitters hs
+         JOIN massiva_history h ON h.id = hs.massiva_history_id
+        WHERE h.status = 'aberta'
+          AND hs.splitter_code IN (
+            SELECT hs2.splitter_code FROM massiva_history_splitters hs2
+              JOIN massiva_history h2 ON h2.id = hs2.massiva_history_id
+             WHERE h2.status = 'aberta'
+             GROUP BY hs2.splitter_code HAVING COUNT(DISTINCT h2.protocol) > 1)
+        ORDER BY hs.splitter_code, h.opened_at`,
+    );
+    const bySplitter = new Map();
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const list = bySplitter.get(r.splitter_code) ?? [];
+      list.push({ protocol: normalizePositiveInt(r.protocol), title: String(r.title ?? ''), openedAt: r.opened_at ?? null });
+      bySplitter.set(r.splitter_code, list);
+    }
+    return [...bySplitter.entries()].map(([splitterCode, massivas]) => ({ splitterCode, massivas }));
   }
 
   async function releaseSplitterLocks({ token } = {}) {
@@ -2626,6 +2758,11 @@ export function createMassivaHistoryStore(config) {
     findOpenSplitterConflicts,
     acquireSplitterLocks,
     releaseSplitterLocks,
+    recordCascadePending,
+    listCascadePending,
+    resolveCascadePending,
+    failCascadePending,
+    auditSplitterDuplicates,
     updateClassification,
     registerAffectedClients,
     getAffectedClientsPppoeList,

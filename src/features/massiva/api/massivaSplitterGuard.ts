@@ -14,6 +14,18 @@ export class MassivaSplitterConflictError extends Error {
   }
 }
 
+/** A checagem de duplicidade por splitter não pôde ser feita (BFF fora do ar ou erro). */
+export class MassivaSplitterCheckError extends Error {
+  constructor(message?: string) {
+    super(
+      message?.trim()
+        ? message
+        : 'Não foi possível verificar se já existe massiva aberta neste splitter. Tente novamente em instantes.',
+    )
+    this.name = 'MassivaSplitterCheckError'
+  }
+}
+
 type GuardResponse = {
   success?: boolean
   code?: string
@@ -25,8 +37,9 @@ export type SplitterOverride = { justification: string }
 
 /**
  * Reserva os splitters no BFF antes de abrir a massiva (MBA-1979). Lança `MassivaSplitterConflictError` (409)
- * quando já há massiva aberta no mesmo splitter ou outra abertura em andamento. Falha de infraestrutura
- * (rede/500) NÃO bloqueia a abertura: devolve null e a abertura segue como antes.
+ * quando já há massiva aberta no mesmo splitter ou outra abertura em andamento. Se a checagem não puder ser
+ * feita (rede/500) a abertura também é bloqueada: sem a trava não dá para garantir que não há duplicidade.
+ * Admin pode passar por cima do conflito com justificativa (`options.override`).
  */
 export async function reserveMassivaSplitters(
   splitterCodes: readonly string[],
@@ -45,8 +58,8 @@ export async function reserveMassivaSplitters(
       signal: options.signal,
     })
   } catch (error) {
-    console.warn('[Massiva] Não foi possível reservar os splitters; abrindo sem a trava.', error)
-    return null
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new MassivaSplitterCheckError()
   }
   const parsed = (await response.json().catch(() => null)) as GuardResponse | null
   if (response.status === 409 && (parsed?.code === 'splitter_conflict' || parsed?.code === 'splitter_locked')) {
@@ -57,8 +70,7 @@ export async function reserveMassivaSplitters(
     )
   }
   if (!response.ok || !parsed?.success) {
-    console.warn('[Massiva] Reserva de splitters falhou; abrindo sem a trava.', response.status)
-    return null
+    throw new MassivaSplitterCheckError(parsed?.message)
   }
   return parsed.data?.token ?? null
 }

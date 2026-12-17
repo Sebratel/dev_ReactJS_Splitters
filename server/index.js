@@ -205,6 +205,7 @@ import {
   nowBrazilIsoLike,
   cancelLinkedInfraProtocol,
   cancelLinkedMassivaProtocols,
+  retryPendingCascades,
 } from './lib/massivaEllevenClose.js';
 import {
   buildSplitterConflictMessage,
@@ -839,10 +840,46 @@ const massivaConferenciaStore = createMassivaConferenciaStore({
   password: process.env.MASSIVA_MYSQL_PASSWORD,
   database: process.env.MASSIVA_MYSQL_DATABASE,
 });
+// Nova tentativa das cascatas massiva<->infra que falharam (MBA-1982). Usada pela conferência e pelo endpoint manual.
+function retryMassivaCascades(actorName = 'conferencia-elleven') {
+  return retryPendingCascades(
+    { closedBy: actorName, closedAt: nowBrazilIsoLike() },
+    {
+      listPending: () => massivaHistoryStore.listCascadePending({ limit: 50 }),
+      resolve: (a) => massivaHistoryStore.resolveCascadePending(a),
+      fail: (a) => massivaHistoryStore.failCascadePending(a),
+      finalize: finalizeMassivaInElleven,
+      cleanup: cleanupMassivaAffected,
+      registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+      logger,
+    },
+  );
+}
+
 const massivaConferenciaService = createConferenciaService({
   store: massivaConferenciaStore,
   env: process.env,
   logger,
+  // Infra cancelada direto no Elleven: cancela as massivas abertas ligadas a ela.
+  onInfraCancelled: ({ infraAssignmentId, infraProtocol, closedAt }) =>
+    cancelLinkedMassivaProtocols(
+      {
+        infraAssignmentId,
+        infraProtocol,
+        description: 'Infra cancelada no Elleven (conferência).',
+        closedBy: 'conferencia-elleven',
+        closedAt: closedAt ?? nowBrazilIsoLike(),
+      },
+      {
+        getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
+        finalize: finalizeMassivaInElleven,
+        cleanup: cleanupMassivaAffected,
+        registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+        recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
+        logger,
+      },
+    ),
+  onRetryPending: () => retryMassivaCascades(),
 });
 
 // Só leitura: quais clientes já estão em outro evento aberto (aviso ao abrir nova massiva).
@@ -2271,6 +2308,41 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
   }
 });
 
+// Cascatas massiva<->infra que falharam e aguardam nova tentativa (MBA-1982).
+app.get('/api/massiva/cascade/pending', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await massivaHistoryStore.listCascadePending({ limit: 100 });
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha ao listar as cascatas pendentes.') });
+  }
+});
+
+app.post('/api/massiva/cascade/retry', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await retryMassivaCascades(gmudActorName(actor));
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha ao reprocessar as cascatas.') });
+  }
+});
+
+// Auditoria (leitura): splitters com mais de uma massiva aberta ao mesmo tempo.
+app.get('/api/massiva/splitter-guard/audit', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await massivaHistoryStore.auditSplitterDuplicates();
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha na auditoria de splitters.') });
+  }
+});
+
 app.post('/api/massiva/splitter-guard/release', async (req, res) => {
   try {
     await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
@@ -2957,7 +3029,12 @@ app.post('/api/massiva/finalize', async (req, res) => {
       mode === MASSIVA_FINALIZE_MODES.CANCELAR && massivaHistoryStore.configured
         ? await cancelLinkedInfraProtocol(
             { protocol, description },
-            { getLink: (p) => massivaHistoryStore.getInfraLinkByProtocol(p), finalize: finalizeMassivaInElleven, logger },
+            {
+              getLink: (p) => massivaHistoryStore.getInfraLinkByProtocol(p),
+              finalize: finalizeMassivaInElleven,
+              recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
+              logger,
+            },
           )
         : null;
 
@@ -2978,6 +3055,7 @@ app.post('/api/massiva/finalize', async (req, res) => {
               finalize: finalizeMassivaInElleven,
               cleanup: cleanupMassivaAffected,
               registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+              recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
               logger,
             },
           )
