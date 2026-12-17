@@ -352,7 +352,13 @@ export function validateGmudFormBySection(
   form: GmudFormState,
   siData?: GmudSistemasInternosData | null,
   seData?: GmudSistemasExternosData | null,
+  /**
+   * Edição: data de início gravada na GMUD. Enquanto a data não for mexida, a regra de data mínima não vale
+   * (ela foi conferida quando a GMUD foi aberta; o servidor também só confere se a data mudar).
+   */
+  opts?: { dataInicioOriginal?: string },
 ): GmudPendencia[] {
+  const dataIntocada = opts?.dataInicioOriginal !== undefined && form.dataInicio === opts.dataInicioOriginal
   const missing: GmudPendencia[] = []
   const req = (ok: boolean, message: string, section: string) => { if (!ok) missing.push({ section, message }) }
 
@@ -369,7 +375,7 @@ export function validateGmudFormBySection(
     req(fim > inicio, 'Fim da janela deve ser depois do início', 'Janela de mudança')
   }
 
-  if (form.tipo === 'Programada' && form.dataInicio !== '') {
+  if (form.tipo === 'Programada' && form.dataInicio !== '' && !dataIntocada) {
     const minimo = minDataProgramada()
     req(
       form.dataInicio >= minimo,
@@ -378,7 +384,7 @@ export function validateGmudFormBySection(
     )
   }
 
-  if (form.tipo === GMUD_TIPO_PRE_APROVADA && form.dataInicio !== '') {
+  if (form.tipo === GMUD_TIPO_PRE_APROVADA && form.dataInicio !== '' && !dataIntocada) {
     const minimo = minDataPreAprovada()
     req(
       form.dataInicio >= minimo,
@@ -448,8 +454,9 @@ export function validateGmudForm(
   form: GmudFormState,
   siData?: GmudSistemasInternosData | null,
   seData?: GmudSistemasExternosData | null,
+  opts?: { dataInicioOriginal?: string },
 ): string[] {
-  return validateGmudFormBySection(form, siData, seData).map((p) => p.message)
+  return validateGmudFormBySection(form, siData, seData, opts).map((p) => p.message)
 }
 
 // ---------------------------------------------------------------------------
