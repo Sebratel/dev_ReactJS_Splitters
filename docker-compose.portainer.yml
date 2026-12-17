@@ -126,6 +126,8 @@ services:
       HUB_SSO_SECRET: ${HUB_SSO_SECRET:-}
       HUB_APP_ID: ${HUB_APP_ID:-app-splitters-sebratel}
       HUB_ONLY: ${HUB_ONLY:-false}
+      # Endereço do Hub Apps: com HUB_ONLY, o link de GMUD no e-mail/aviso vira <HUB_URL>/app/<HUB_APP_ID>?destino=/gmud/<protocolo>.
+      HUB_URL: ${HUB_URL:-https://hub-apps.sebratel.net.br}
       REVERSE_GEOCODE_USER_AGENT: ${REVERSE_GEOCODE_USER_AGENT:-}
       REVERSE_GEOCODE_ENDPOINT: ${REVERSE_GEOCODE_ENDPOINT:-}
       REVERSE_GEOCODE_DISABLED: ${REVERSE_GEOCODE_DISABLED:-}

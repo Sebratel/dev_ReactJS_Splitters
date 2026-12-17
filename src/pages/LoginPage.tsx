@@ -5,7 +5,7 @@ import {
   parseLoginBackgroundVariant,
 } from '@/features/access/ui/login/ModernLoginScreen'
 import { useAccessAuthStore } from '@/features/access/store/accessAuthStore'
-import { fetchAuthConfig, getHubSsoError, isInsideIframe } from '@/features/session/lib/hubSso'
+import { fetchAuthConfig, getHubSsoError, hubAppLaunchUrl, isInsideIframe } from '@/features/session/lib/hubSso'
 import { env, isFirebaseAuthConfigured } from '@/shared/config/env'
 
 function loginBackgroundFromEnv(): string {
@@ -27,12 +27,17 @@ export function LoginPage() {
   const [localError, setLocalError] = useState<string | null>(null)
   // null = config ainda não chegou: nenhum botão de login aparece até saber se é HUB_ONLY.
   const [hubOnly, setHubOnly] = useState<boolean | null>(null)
+  const [hubAppId, setHubAppId] = useState<string | null>(null)
   const embedded = useMemo(() => isInsideIframe(), [])
+  // Para onde a pessoa queria ir (link antigo de e-mail: /gmud/123): o Hub abre o Splitters já aí.
+  const hubDestino = (location.state as { from?: string } | null)?.from ?? null
 
   useEffect(() => {
     let cancelled = false
     void fetchAuthConfig().then((c) => {
-      if (!cancelled) setHubOnly(c.hubOnly)
+      if (cancelled) return
+      setHubOnly(c.hubOnly)
+      setHubAppId(c.hubAppId ?? null)
     })
     return () => {
       cancelled = true
@@ -110,7 +115,7 @@ export function LoginPage() {
       domainPill={domainPill}
       emailsWhitelistLabel={emailsWhitelistLabel}
       authSuccess={status === 'authenticated'}
-      hubUrl={hubOnly === true || embedded ? env.hubOrigin : null}
+      hubUrl={hubOnly === true || embedded ? hubAppLaunchUrl(env.hubOrigin, hubAppId, hubDestino) : null}
       hubOnly={hubOnly === true}
       hideGoogleSignIn={embedded || hubOnly !== false}
     />

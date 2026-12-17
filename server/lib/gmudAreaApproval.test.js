@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AREA_STATUS,
+  buildGmudHubUrl,
   buildGmudUrl,
   computeAreasStatus,
   deriveApprovalAreas,
@@ -218,4 +219,17 @@ test('papelDaArea: papel da matriz sem diferenciar caixa; N/A e ausente viram va
   assert.equal(papelDaArea(m, 'TI'), '');
   assert.equal(papelDaArea(m, 'Outra'), '');
   assert.equal(papelDaArea(null, 'RH'), '');
+});
+
+test('buildGmudHubUrl: com HUB_ONLY o link vai para o Hub, que abre a GMUD (destino)', () => {
+  assert.equal(
+    buildGmudHubUrl('https://hub.exemplo.com/', 'app-splitters-sebratel', 1935099),
+    'https://hub.exemplo.com/app/app-splitters-sebratel?destino=%2Fgmud%2F1935099',
+  );
+});
+
+test('buildGmudHubUrl: sem endereço do Hub ou sem id do app devolve null (cai no link direto)', () => {
+  assert.equal(buildGmudHubUrl('', 'app', 1), null);
+  assert.equal(buildGmudHubUrl('https://hub.exemplo.com', '', 1), null);
+  assert.equal(buildGmudHubUrl(undefined, undefined, 1), null);
 });
