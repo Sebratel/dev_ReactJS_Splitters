@@ -36,6 +36,11 @@ import {
   type MassivaOpenSingleResult,
 } from '@/features/massiva/model/massivaOpenMutation'
 import type { MassivaOpenFinalContext } from '@/features/massiva/model/massivaOpenReadiness'
+import {
+  collectSplitterCodes,
+  releaseMassivaSplitters,
+  reserveMassivaSplitters,
+} from '@/features/massiva/api/massivaSplitterGuard'
 import { bffClient } from '@/shared/api/bffClient'
 import { ApiError, NetworkError } from '@/shared/api/apiError'
 import { env } from '@/shared/config/env'
@@ -380,6 +385,23 @@ async function recordExcludedForAp(
  * Em seguida: POST de afetados (seleção da rota) ou encerramento automático se não houver clientes mapeáveis.
  */
 export async function openMassivaFromContext(
+  inputContext: MassivaOpenFinalContext,
+  signal?: AbortSignal,
+): Promise<MassivaOpenMutationSuccessPayload> {
+  // Trava por splitter (MBA-1979): bloqueia se já há massiva aberta no mesmo splitter ou outra abertura em
+  // andamento. A reserva vale só durante a abertura e é liberada no fim (expira sozinha se algo falhar).
+  const guardToken = await reserveMassivaSplitters(
+    collectSplitterCodes(inputContext.basis.topology.routes),
+    { signal },
+  )
+  try {
+    return await openMassivaGuarded(inputContext, signal)
+  } finally {
+    await releaseMassivaSplitters(guardToken)
+  }
+}
+
+async function openMassivaGuarded(
   inputContext: MassivaOpenFinalContext,
   signal?: AbortSignal,
 ): Promise<MassivaOpenMutationSuccessPayload> {

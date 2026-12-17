@@ -68,6 +68,9 @@ export async function cancelMassivaTicket(input: CancelMassivaInput): Promise<Ca
     const warning = joinWarnings(
       onServer.localHistoryWarning,
       infra && !infra.ok ? buildInfraCancelWarning(infra.protocol, infra.reason) : undefined,
+      onServer.linkedMassivaCancel && onServer.linkedMassivaCancel.failed.length > 0
+        ? `Cancelado, mas ${onServer.linkedMassivaCancel.failed.length} massiva(s) ligada(s) a este protocolo não foram canceladas automaticamente. Cancele-as manualmente.`
+        : undefined,
     )
     return {
       ok: true,
