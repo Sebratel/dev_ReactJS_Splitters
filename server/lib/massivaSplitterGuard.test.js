@@ -41,3 +41,24 @@ test('mensagem lista protocolos em conflito e splitters reservados', () => {
   assert.match(msg, /10 \(Massiva A\)/);
   assert.match(msg, /S1/);
 });
+
+import { gmudsOnSitePrefixes, sitePrefixesFromSplitterLabels, buildSplitterConflictMessage as buildMsg } from './massivaSplitterGuard.js';
+
+test('prefixo do site vem do rótulo do splitter', () => {
+  assert.deepEqual(
+    sitePrefixesFromSplitterLabels(['SLE-C-1307-3-7-14/7', 'NHO-C-1950-6-1-7/5', 'sle-x', 'sem-padrao?', '123-x', '']).sort(),
+    ['NHO', 'SEM', 'SLE'],
+  );
+});
+
+test('GMUD só conflita quando o POP/Site começa com o prefixo do splitter', () => {
+  const gmuds = [
+    { voalle_protocol: 1, titulo: 'a', pop_site: 'SLECE', tipo: 'Emergencial' },
+    { voalle_protocol: 2, titulo: 'b', pop_site: 'CANIG', tipo: 'Pré-aprovada' },
+  ];
+  const out = gmudsOnSitePrefixes(gmuds, ['SLE']);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].protocol, 1);
+  assert.deepEqual(gmudsOnSitePrefixes(gmuds, []), []);
+  assert.match(buildMsg([], [], out), /GMUD em execução.*1 \(SLECE, Emergencial\)/);
+});

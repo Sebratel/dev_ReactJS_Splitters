@@ -59,6 +59,7 @@ export const GMUD_EVENT_TYPES = new Set([
   'reagendada',
   'massiva_vinculada',
   'massiva_desvinculada',
+  'massiva_finalizada',
   'anexo_adicionado',
   'anexo_removido',
   'fluxograma_criado',
@@ -1184,6 +1185,38 @@ export async function removeMassivaLink(input) {
 }
 
 /** Lista os protocolos de massiva vinculados a uma GMUD. */
+/** GMUDs vinculadas a estas massivas (somente leitura): [{ gmudProtocol, massivaProtocol }]. */
+export async function getGmudLinksByMassivas(massivaProtocols) {
+  await ensureTable();
+  const ids = [...new Set((Array.isArray(massivaProtocols) ? massivaProtocols : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (ids.length === 0) return [];
+  const pool = getMysqlPool();
+  const [rows] = await pool.query(`SELECT gmud_protocol, massiva_protocol FROM ${LINKS_TABLE} WHERE massiva_protocol IN (?)`, [ids]);
+  return rows.map((r) => ({ gmudProtocol: Number(r.gmud_protocol), massivaProtocol: Number(r.massiva_protocol) }));
+}
+
+/**
+ * GMUDs aprovadas, não concluídas, com a janela aberta agora (horário de Brasília "AAAA-MM-DD HH:mm:ss") e que
+ * afetam a rede de acesso/OLTs. O filtro por site é feito por quem chama (prefixo do POP/Site).
+ */
+export async function listGmudsAccessNetworkInWindow(nowNaive) {
+  await ensureTable();
+  const pool = getMysqlPool();
+  const [rows] = await pool.query(
+    `SELECT voalle_protocol, titulo, pop_site, tipo FROM ${TABLE}
+      WHERE voalle_protocol IS NOT NULL
+        AND status_comite = 'aprovada'
+        AND status_exec <> 'concluida'
+        AND data_inicio IS NOT NULL
+        AND ambiente_afetado LIKE '%Rede de acesso%'
+        AND TIMESTAMP(data_inicio, COALESCE(hora_inicio, '00:00:00')) <= ?
+        AND TIMESTAMP(COALESCE(data_fim, data_inicio), COALESCE(hora_fim, '23:59:59')) >= ?
+      LIMIT 200`,
+    [nowNaive, nowNaive],
+  );
+  return rows;
+}
+
 export async function getMassivaLinks(gmudProtocol) {
   await ensureTable();
   const pool = getMysqlPool();

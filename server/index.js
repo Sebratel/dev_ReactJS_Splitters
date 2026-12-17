@@ -174,6 +174,8 @@ import {
   isGmudCommitteeMember,
   assertGmudCommitteeMember,
   listGmudsForClientSync,
+  getGmudLinksByMassivas,
+  listGmudsAccessNetworkInWindow,
 } from './gmudStore.js';
 import { changesCommitteeDecision, isGmudAprovadaFinal, podeDecidirComoComite } from './lib/gmudCommittee.js';
 import { aggregatePlatform, aggregateVoalle } from './gmudIndicators.js';
@@ -211,6 +213,8 @@ import {
   buildSplitterConflictMessage,
   canOverrideSplitterConflict,
   groupSplitterConflicts,
+  gmudsOnSitePrefixes,
+  sitePrefixesFromSplitterLabels,
   normalizeSplitterCodes,
   SPLITTER_LOCK_TTL_SECONDS,
 } from './lib/massivaSplitterGuard.js';
@@ -840,6 +844,13 @@ const massivaConferenciaStore = createMassivaConferenciaStore({
   password: process.env.MASSIVA_MYSQL_PASSWORD,
   database: process.env.MASSIVA_MYSQL_DATABASE,
 });
+/** Grava o desfecho local da cascata: encerramento ou cancelamento, conforme o modo. */
+function registerMassivaLocalByMode(input) {
+  return input?.mode === MASSIVA_FINALIZE_MODES.ENCERRAR
+    ? massivaHistoryStore.registerClose(input)
+    : massivaHistoryStore.registerCancel(input);
+}
+
 // Nova tentativa das cascatas massiva<->infra que falharam (MBA-1982). Usada pela conferência e pelo endpoint manual.
 function retryMassivaCascades(actorName = 'conferencia-elleven') {
   return retryPendingCascades(
@@ -850,7 +861,7 @@ function retryMassivaCascades(actorName = 'conferencia-elleven') {
       fail: (a) => massivaHistoryStore.failCascadePending(a),
       finalize: finalizeMassivaInElleven,
       cleanup: cleanupMassivaAffected,
-      registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+      registerCancel: registerMassivaLocalByMode,
       logger,
     },
   );
@@ -874,7 +885,7 @@ const massivaConferenciaService = createConferenciaService({
         getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
         finalize: finalizeMassivaInElleven,
         cleanup: cleanupMassivaAffected,
-        registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+        registerCancel: registerMassivaLocalByMode,
         recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
         logger,
       },
@@ -2266,12 +2277,22 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
     });
 
     const conflicts = groupSplitterConflicts(await massivaHistoryStore.findOpenSplitterConflicts({ splitterCodes: codes }));
-    if (conflicts.length > 0 && !override) {
+    // GMUD de rede de acesso em execução agora no mesmo site (prefixo do rótulo do splitter x POP/Site da GMUD).
+    let gmudConflicts = [];
+    const prefixes = sitePrefixesFromSplitterLabels(req.body?.splitterLabels);
+    if (prefixes.length > 0) {
+      try {
+        gmudConflicts = gmudsOnSitePrefixes(await listGmudsAccessNetworkInWindow(brazilNowNaive()), prefixes);
+      } catch (gmudError) {
+        logger.warn('[massiva-splitter-guard] Falha ao consultar GMUDs em execução; seguindo sem essa regra.', { error: gmudError?.message });
+      }
+    }
+    if ((conflicts.length > 0 || gmudConflicts.length > 0) && !override) {
       return res.status(409).json({
         success: false,
         code: 'splitter_conflict',
-        message: buildSplitterConflictMessage(conflicts),
-        data: { conflicts, canOverride: perms.isAdmin === true },
+        message: buildSplitterConflictMessage(conflicts, [], gmudConflicts),
+        data: { conflicts, gmudConflicts, canOverride: perms.isAdmin === true },
       });
     }
 
@@ -2290,15 +2311,16 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
         data: { held: locks.held },
       });
     }
-    if (conflicts.length > 0) {
+    if (conflicts.length > 0 || gmudConflicts.length > 0) {
       logger.warn('[massiva-splitter-guard] Conflito de splitter liberado por admin.', {
+        gmudProtocols: gmudConflicts.map((g) => g.protocol),
         by: gmudActorEmail(actor),
         justification: String(req.body?.justification ?? '').trim(),
         conflictProtocols: conflicts.map((c) => c.protocol),
         splitterCodes: codes,
       });
     }
-    return res.json({ success: true, data: { token, overridden: conflicts.length > 0 } });
+    return res.json({ success: true, data: { token, overridden: conflicts.length > 0 || gmudConflicts.length > 0 } });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
     return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
@@ -3025,12 +3047,23 @@ app.post('/api/massiva/finalize', async (req, res) => {
 
     // 2b) Cancelar a massiva cancela também o protocolo de infra aberto junto com ela (se houver). A massiva já foi
     // cancelada: falha aqui vira aviso, não erro.
+    // Encerrar (MBA-1982, decisão do Aldex): também cascateia. A infra só é encerrada quando não resta outra massiva
+    // aberta ligada a ela (a infra é 1 por evento e pode servir a várias massivas).
     const infraCancel =
-      mode === MASSIVA_FINALIZE_MODES.CANCELAR && massivaHistoryStore.configured
+      massivaHistoryStore.configured
         ? await cancelLinkedInfraProtocol(
-            { protocol, description },
+            { protocol, description, mode },
             {
-              getLink: (p) => massivaHistoryStore.getInfraLinkByProtocol(p),
+              getLink: async (p) => {
+                const link = await massivaHistoryStore.getInfraLinkByProtocol(p);
+                if (link && mode === MASSIVA_FINALIZE_MODES.ENCERRAR) {
+                  const others = (await massivaHistoryStore.getOpenMassivasByInfraAssignment(link.infraAssignmentId)).filter(
+                    (m) => m.protocol !== p,
+                  );
+                  if (others.length > 0) return null;
+                }
+                return link;
+              },
               finalize: finalizeMassivaInElleven,
               recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
               logger,
@@ -3041,7 +3074,7 @@ app.post('/api/massiva/finalize', async (req, res) => {
     // 2c) Cancelamento reverso (MBA-1982): se o protocolo cancelado é a INFRA de massivas abertas, cancela-as também.
     // Usa o finalize direto (não este endpoint), então não volta para a infra. Falha vira aviso.
     const linkedMassivaCancel =
-      mode === MASSIVA_FINALIZE_MODES.CANCELAR && massivaHistoryStore.configured
+      massivaHistoryStore.configured
         ? await cancelLinkedMassivaProtocols(
             {
               infraAssignmentId: assignmentId,
@@ -3049,17 +3082,38 @@ app.post('/api/massiva/finalize', async (req, res) => {
               description,
               closedBy: gmudActorName(actor),
               closedAt: nowBrazilIsoLike(),
+              mode,
             },
             {
               getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
               finalize: finalizeMassivaInElleven,
               cleanup: cleanupMassivaAffected,
-              registerCancel: (input) => massivaHistoryStore.registerCancel(input),
+              registerCancel: registerMassivaLocalByMode,
               recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
               logger,
             },
           )
         : null;
+
+    // 2d) GMUDs vinculadas: registra na linha do tempo que a massiva foi cancelada/encerrada (a GMUD em si não muda).
+    void (async () => {
+      try {
+        const protocols = [
+          protocol,
+          ...(linkedMassivaCancel?.cancelled ?? []),
+        ];
+        for (const l of await getGmudLinksByMassivas(protocols)) {
+          await logGmudEvent({
+            voalleProtocol: l.gmudProtocol,
+            type: 'massiva_finalizada',
+            actor: gmudActorName(actor),
+            payload: { massivaProtocol: l.massivaProtocol, mode },
+          });
+        }
+      } catch (gmudLogError) {
+        logger.warn('[massiva-finalize] Não foi possível registrar o evento nas GMUDs vinculadas.', { error: gmudLogError?.message });
+      }
+    })();
 
     // 3) Histórico local. Elleven já finalizou: falha aqui vira aviso, não erro.
     const closedBy = gmudActorName(actor);

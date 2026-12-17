@@ -10,6 +10,7 @@ vi.mock('@/features/massiva/api/massivaSplitterGuard', () => ({
   reserveMassivaSplitters: vi.fn().mockResolvedValue(null),
   releaseMassivaSplitters: vi.fn().mockResolvedValue(undefined),
   collectSplitterCodes: () => [],
+  collectSplitterLabels: () => [],
 }))
 vi.mock('@/features/massiva/api/excludeClientsInOtherEvents', () => ({
   excludeClientsInOtherEvents: async (context: unknown) => ({
