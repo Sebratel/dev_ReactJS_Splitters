@@ -118,17 +118,39 @@ export async function cleanupMassivaAffected({ protocol }, { env = process.env, 
  *  - getLink(protocol): { infraProtocol, infraAssignmentId } | null (do histórico local);
  *  - finalize({ assignmentId, description, mode }): mesma função usada para cancelar a massiva.
  */
-export async function cancelLinkedInfraProtocol({ protocol, description }, { getLink, finalize, logger } = {}) {
+export const PENDING_KIND_INFRA = 'massiva_para_infra';
+export const PENDING_KIND_MASSIVA = 'infra_para_massiva';
+
+/** Guarda a cascata que falhou para nova tentativa. Nunca lança (a falha de registro só vai para o log). */
+async function safeRecord(recordPending, entry, logger) {
+  if (typeof recordPending !== 'function') return;
+  try {
+    await recordPending(entry);
+  } catch (error) {
+    logger?.warn?.('[massiva-finalize] Não foi possível registrar a cascata pendente.', { error: error?.message });
+  }
+}
+
+export async function cancelLinkedInfraProtocol({ protocol, description }, { getLink, finalize, recordPending, logger } = {}) {
   try {
     const link = await getLink(protocol);
     if (!link || !(Number(link.infraAssignmentId) > 0)) return null;
+    const text = `Cancelado junto com a massiva ${protocol}: ${description}`.slice(0, 4000);
     const result = await finalize({
       assignmentId: link.infraAssignmentId,
-      description: `Cancelado junto com a massiva ${protocol}: ${description}`.slice(0, 4000),
+      description: text,
       mode: MASSIVA_FINALIZE_MODES.CANCELAR,
     });
     if (!result.ok) {
       logger?.warn?.('[massiva-finalize] Massiva cancelada, mas o protocolo de infra não.', { protocol, infra: link.infraProtocol, reason: result.reason });
+      await safeRecord(recordPending, {
+        kind: PENDING_KIND_INFRA,
+        originProtocol: protocol,
+        targetProtocol: link.infraProtocol ?? null,
+        targetAssignmentId: link.infraAssignmentId,
+        description: text,
+        error: result.reason,
+      }, logger);
       return { protocol: link.infraProtocol ?? null, ok: false, reason: result.reason };
     }
     return { protocol: link.infraProtocol ?? null, ok: true };
@@ -148,7 +170,7 @@ export async function cancelLinkedInfraProtocol({ protocol, description }, { get
  */
 export async function cancelLinkedMassivaProtocols(
   { infraAssignmentId, infraProtocol, description, closedBy, closedAt },
-  { getLinked, finalize, cleanup, registerCancel, logger } = {},
+  { getLinked, finalize, cleanup, registerCancel, recordPending, logger } = {},
 ) {
   try {
     const infraId = Number(infraAssignmentId);
@@ -168,6 +190,7 @@ export async function cancelLinkedMassivaProtocols(
         if (!result.ok) {
           failed.push({ protocol: m.protocol, reason: result.reason });
           logger?.warn?.('[massiva-finalize] Infra cancelada, mas a massiva ligada não.', { infraAssignmentId: infraId, protocol: m.protocol, reason: result.reason });
+          await safeRecord(recordPending, { kind: PENDING_KIND_MASSIVA, originProtocol: infraProtocol ?? null, targetProtocol: m.protocol, targetAssignmentId: m.assignmentId, description: text, error: result.reason }, logger);
           continue;
         }
         await cleanup?.({ protocol: m.protocol });
@@ -179,6 +202,7 @@ export async function cancelLinkedMassivaProtocols(
         cancelled.push(m.protocol);
       } catch (error) {
         failed.push({ protocol: m.protocol, reason: error?.message ?? 'erro desconhecido' });
+        await safeRecord(recordPending, { kind: PENDING_KIND_MASSIVA, originProtocol: infraProtocol ?? null, targetProtocol: m.protocol, targetAssignmentId: m.assignmentId, description: text, error: error?.message }, logger);
       }
     }
     return { cancelled, failed };
@@ -186,4 +210,46 @@ export async function cancelLinkedMassivaProtocols(
     logger?.warn?.('[massiva-finalize] Falha ao cancelar as massivas ligadas à infra.', { infraAssignmentId, error: error?.message });
     return { cancelled: [], failed: [{ protocol: null, reason: error?.message ?? 'erro desconhecido' }] };
   }
+}
+
+/**
+ * Nova tentativa das cascatas que falharam (MBA-1982). Para cada pendência: cancela o alvo no Elleven (se o
+ * Elleven já o tem finalizado, o finalize pode recusar — por isso a tela/relatório mostra a última falha).
+ * Alvo massiva: também limpa afetados e grava o cancelamento local. Alvo infra: só o Elleven.
+ * Nunca lança. Retorna { tried, resolved, failed }.
+ */
+export async function retryPendingCascades(
+  { closedBy, closedAt } = {},
+  { listPending, resolve, fail, finalize, cleanup, registerCancel, logger } = {},
+) {
+  const out = { tried: 0, resolved: 0, failed: 0 };
+  let pending = [];
+  try {
+    pending = (await listPending()) ?? [];
+  } catch (error) {
+    logger?.warn?.('[massiva-cascade] Falha ao listar pendências.', { error: error?.message });
+    return out;
+  }
+  for (const p of pending) {
+    out.tried += 1;
+    try {
+      const result = await finalize({ assignmentId: p.targetAssignmentId, description: p.description, mode: MASSIVA_FINALIZE_MODES.CANCELAR });
+      if (!result.ok) throw new Error(result.reason || 'Elleven recusou o cancelamento.');
+      if (p.kind === PENDING_KIND_MASSIVA && p.targetProtocol) {
+        await cleanup?.({ protocol: p.targetProtocol });
+        await registerCancel?.({ protocol: p.targetProtocol, assignmentId: p.targetAssignmentId, closeDescription: p.description, closedAt, closedBy });
+      }
+      await resolve({ id: p.id });
+      out.resolved += 1;
+    } catch (error) {
+      out.failed += 1;
+      logger?.warn?.('[massiva-cascade] Nova tentativa falhou.', { id: p.id, kind: p.kind, error: error?.message });
+      try {
+        await fail({ id: p.id, error: error?.message });
+      } catch {
+        /* melhor esforço */
+      }
+    }
+  }
+  return out;
 }
