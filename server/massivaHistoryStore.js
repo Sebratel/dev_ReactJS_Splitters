@@ -478,6 +478,11 @@ export function createMassivaHistoryStore(config) {
           )
         `);
         hasCascadePendingTable = true;
+        try {
+          await dataPool.query("ALTER TABLE massiva_cascade_pending ADD COLUMN mode VARCHAR(10) NOT NULL DEFAULT 'cancelar'");
+        } catch (alterErr) {
+          if (alterErr?.errno !== 1060) throw alterErr; // coluna já existe
+        }
       } catch (createErr) {
         console.warn('[massiva-history] tabela massiva_cascade_pending não pôde ser criada:', createErr?.message ?? createErr);
         hasCascadePendingTable = false;
@@ -948,14 +953,15 @@ export function createMassivaHistoryStore(config) {
   }
 
   /** Registra (ou reabre) uma cascata que falhou, para nova tentativa. kind: 'massiva_para_infra' | 'infra_para_massiva'. */
-  async function recordCascadePending({ kind, originProtocol, targetProtocol, targetAssignmentId, description, error } = {}) {
+  async function recordCascadePending({ kind, originProtocol, targetProtocol, targetAssignmentId, description, mode, error } = {}) {
     await ensureReady();
     const target = normalizePositiveInt(targetAssignmentId);
     if (!hasCascadePendingTable || target === null || !kind) return { configured: hasCascadePendingTable, recorded: false };
     await dataPool.query(
-      `INSERT INTO massiva_cascade_pending (kind, origin_protocol, target_protocol, target_assignment_id, description, last_error)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO massiva_cascade_pending (kind, origin_protocol, target_protocol, target_assignment_id, description, mode, last_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
+         mode = VALUES(mode),
          attempts = IF(status = 'resolvida', 1, attempts + 1),
          status = 'pendente',
          last_error = VALUES(last_error),
@@ -966,6 +972,7 @@ export function createMassivaHistoryStore(config) {
         normalizePositiveInt(targetProtocol),
         target,
         String(description ?? '').slice(0, 4000),
+        mode === 'encerrar' ? 'encerrar' : 'cancelar',
         String(error ?? '').slice(0, 500) || null,
       ],
     );
@@ -977,12 +984,13 @@ export function createMassivaHistoryStore(config) {
     if (!hasCascadePendingTable) return [];
     const n = Math.max(1, Math.min(200, Number(limit) || 50));
     const [rows] = await dataPool.query(
-      "SELECT id, kind, origin_protocol, target_protocol, target_assignment_id, description, attempts, last_error, created_at FROM massiva_cascade_pending WHERE status = 'pendente' ORDER BY id ASC LIMIT ?",
+      "SELECT id, kind, mode, origin_protocol, target_protocol, target_assignment_id, description, attempts, last_error, created_at FROM massiva_cascade_pending WHERE status = 'pendente' ORDER BY id ASC LIMIT ?",
       [n],
     );
     return (Array.isArray(rows) ? rows : []).map((r) => ({
       id: Number(r.id),
       kind: String(r.kind),
+      mode: r.mode === 'encerrar' ? 'encerrar' : 'cancelar',
       originProtocol: normalizePositiveInt(r.origin_protocol),
       targetProtocol: normalizePositiveInt(r.target_protocol),
       targetAssignmentId: normalizePositiveInt(r.target_assignment_id),

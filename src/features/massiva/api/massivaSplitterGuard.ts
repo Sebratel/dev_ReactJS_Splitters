@@ -43,7 +43,7 @@ export type SplitterOverride = { justification: string }
  */
 export async function reserveMassivaSplitters(
   splitterCodes: readonly string[],
-  options: { override?: SplitterOverride; signal?: AbortSignal } = {},
+  options: { override?: SplitterOverride; signal?: AbortSignal; labels?: readonly string[] } = {},
 ): Promise<string | null> {
   if (splitterCodes.length === 0) return null
   let response: Response
@@ -53,6 +53,7 @@ export async function reserveMassivaSplitters(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         splitterCodes,
+        splitterLabels: options.labels ?? [],
         ...(options.override ? { override: true, justification: options.override.justification } : {}),
       }),
       signal: options.signal,
@@ -102,4 +103,18 @@ export function collectSplitterCodes(
     }
   }
   return [...codes]
+}
+
+/** Rótulos dos splitters da seleção (o prefixo identifica o site, usado na regra de GMUD em execução). */
+export function collectSplitterLabels(
+  routes: ReadonlyArray<{ effectiveSplitterDisplay: ReadonlyArray<{ label?: string; code: string }> }>,
+): string[] {
+  const labels = new Set<string>()
+  for (const route of routes) {
+    for (const entry of route.effectiveSplitterDisplay) {
+      const label = (entry.label ?? '').trim()
+      if (label !== '') labels.add(label)
+    }
+  }
+  return [...labels]
 }

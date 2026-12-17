@@ -125,3 +125,28 @@ test('conferência em simulação não grava nem cascateia', async () => {
   await service.runOnce();
   assert.equal(touched, false);
 });
+
+test('encerrar também cascateia: massiva -> infra e infra -> massivas, com texto e modo corretos', async () => {
+  const sent = [];
+  const infra = await cancelLinkedInfraProtocol(
+    { protocol: 10, description: 'fim do evento', mode: 'encerrar' },
+    { getLink: async () => ({ infraProtocol: 20, infraAssignmentId: 200 }), finalize: async (x) => { sent.push(x); return { ok: true }; } },
+  );
+  assert.equal(infra.ok, true);
+  assert.equal(sent[0].mode, 'encerrar');
+  assert.match(sent[0].description, /^Encerrado junto com a massiva 10/);
+
+  const regs = [];
+  const out = await cancelLinkedMassivaProtocols(
+    { infraAssignmentId: 5, infraProtocol: 50, description: 'fim', closedBy: 'a', closedAt: 'b', mode: 'encerrar' },
+    {
+      getLinked: async () => [{ protocol: 11, assignmentId: 111 }],
+      finalize: async (x) => { sent.push(x); return { ok: true }; },
+      registerCancel: async (x) => regs.push(x),
+    },
+  );
+  assert.deepEqual(out.cancelled, [11]);
+  assert.equal(sent[1].mode, 'encerrar');
+  assert.match(sent[1].description, /^Encerrado junto com a infra 50/);
+  assert.equal(regs[0].mode, 'encerrar');
+});

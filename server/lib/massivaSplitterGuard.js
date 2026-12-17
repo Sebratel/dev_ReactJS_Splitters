@@ -51,8 +51,42 @@ export function canOverrideSplitterConflict({ isAdmin, override, justification }
   return override === true && isAdmin === true && String(justification ?? '').trim().length >= MIN_OVERRIDE_JUSTIFICATION;
 }
 
-export function buildSplitterConflictMessage(conflicts, held = []) {
+/**
+ * Prefixos de site dos splitters ("SLE-C-1307-3-7-14/7" -> "SLE"). O rótulo do splitter começa com o código do site
+ * e o POP/Site da GMUD (ex.: SLECE, SLESC, CANIG) começa com o mesmo código.
+ */
+export function sitePrefixesFromSplitterLabels(labels) {
+  const out = new Set();
+  for (const raw of Array.isArray(labels) ? labels : []) {
+    const m = String(raw ?? '').trim().toUpperCase().match(/^([A-Z]{2,6})-/);
+    if (m) out.add(m[1]);
+  }
+  return [...out];
+}
+
+/** GMUDs (linhas { voalle_protocol, titulo, pop_site, tipo }) cujo POP/Site pertence a algum dos prefixos. */
+export function gmudsOnSitePrefixes(gmuds, prefixes) {
+  const list = Array.isArray(prefixes) ? prefixes : [];
+  const out = [];
+  for (const g of Array.isArray(gmuds) ? gmuds : []) {
+    const pop = String(g?.pop_site ?? '').trim().toUpperCase();
+    if (pop === '' || !list.some((p) => pop.startsWith(p))) continue;
+    out.push({
+      protocol: Number(g.voalle_protocol),
+      title: String(g.titulo ?? '').trim(),
+      popSite: String(g.pop_site ?? '').trim(),
+      tipo: String(g.tipo ?? '').trim(),
+    });
+  }
+  return out.filter((g) => Number.isInteger(g.protocol) && g.protocol > 0);
+}
+
+export function buildSplitterConflictMessage(conflicts, held = [], gmudConflicts = []) {
   const parts = [];
+  if (gmudConflicts.length > 0) {
+    const list = gmudConflicts.map((g) => `${g.protocol} (${g.popSite}${g.tipo ? `, ${g.tipo}` : ''})`).join(', ');
+    parts.push(`Há GMUD em execução de rede de acesso no mesmo site: ${list}.`);
+  }
   if (conflicts.length > 0) {
     const list = conflicts.map((c) => `${c.protocol}${c.title ? ` (${c.title})` : ''}`).join(', ');
     parts.push(`Já existe massiva aberta no mesmo splitter: ${list}.`);

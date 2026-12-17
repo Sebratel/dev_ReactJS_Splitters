@@ -38,6 +38,7 @@ import {
 import type { MassivaOpenFinalContext } from '@/features/massiva/model/massivaOpenReadiness'
 import {
   collectSplitterCodes,
+  collectSplitterLabels,
   releaseMassivaSplitters,
   reserveMassivaSplitters,
 } from '@/features/massiva/api/massivaSplitterGuard'
@@ -392,7 +393,11 @@ export async function openMassivaFromContext(
   // andamento. A reserva vale só durante a abertura e é liberada no fim (expira sozinha se algo falhar).
   const guardToken = await reserveMassivaSplitters(
     collectSplitterCodes(inputContext.basis.topology.routes),
-    { signal, override: inputContext.splitterOverride },
+    {
+      signal,
+      override: inputContext.splitterOverride,
+      labels: collectSplitterLabels(inputContext.basis.topology.routes),
+    },
   )
   try {
     return await openMassivaGuarded(inputContext, signal)
