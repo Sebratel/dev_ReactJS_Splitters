@@ -102,7 +102,7 @@ describe('datas e configuração', () => {
 
   it('readConferenciaConfig: padrões e limites', () => {
     const d = readConferenciaConfig({});
-    assert.deepEqual({ ...d }, { enabled: false, dryRun: false, intervalMinutes: 5, janelaDias: 7, carenciaMinutos: 10, alertUrl: '' });
+    assert.deepEqual({ ...d }, { enabled: false, dryRun: false, intervalMinutes: 5, janelaDias: 7, carenciaMinutos: 10, alertUrl: '', reconciliar: true });
     const c = readConferenciaConfig({
       MASSIVA_CONFERENCIA_ENABLED: 'TRUE',
       MASSIVA_CONFERENCIA_DRY_RUN: 'true',

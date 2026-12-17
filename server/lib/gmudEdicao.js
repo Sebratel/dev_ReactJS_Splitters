@@ -56,6 +56,19 @@ export function camposAlterados(antes, depois) {
   return mudou;
 }
 
+/**
+ * Formulário de criação enviado para um protocolo que já tem linha gravada. Só passa quando a linha ainda não veio
+ * do formulário: nasceu da decisão do Comitê sobre uma GMUD aberta direto no Voalle (sem tipo, título nem autor).
+ * GMUD já registrada muda pela edição, que tem as travas dela (Comitê, datas e áreas) e fica como "editada" na
+ * linha do tempo. Sem isso, um reenvio regravava POP/Site e janela de uma GMUD já aprovada. Devolve o motivo ou null.
+ */
+export function motivoSemReenvio(existing) {
+  if (!existing) return null;
+  const registrada = [existing.createdByEmail, existing.tipo, existing.titulo].some((v) => norm(v) !== '');
+  if (!registrada) return null;
+  return 'Esta GMUD já está registrada. Para mudar os dados, use Editar (só enquanto o Comitê não decide).';
+}
+
 /** Só enquanto o Comitê não decidiu e o protocolo está aberto. Devolve o motivo do bloqueio ou null. */
 export function motivoSemEdicao(existing) {
   if (!existing) return 'GMUD não encontrada.';

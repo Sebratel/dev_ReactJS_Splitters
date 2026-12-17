@@ -532,7 +532,10 @@ export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
               error={openMutation.error}
               successPayload={openMutation.data}
               apTitleByCode={apTitleByCode}
-              onSubmit={canOpenMassiva ? openMutation.submitOpen : () => {}}
+              onSubmit={canOpenMassiva ? () => openMutation.submitOpen() : () => {}}
+              onSubmitOverride={
+                canOpenMassiva ? (justification) => openMutation.submitOpen({ justification }) : undefined
+              }
               onDismiss={openMutation.dismissMutation}
             />
           )}

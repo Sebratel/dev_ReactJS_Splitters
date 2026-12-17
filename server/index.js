@@ -157,6 +157,7 @@ import {
   deleteGmudFlowchart,
   getAllTeamApprovers,
   addTeamApprover,
+  getConfigListKey,
   removeTeamApprover,
   resolveAreasWithApprovers,
   ensureGmudCorItem,
@@ -174,8 +175,16 @@ import {
   isGmudCommitteeMember,
   assertGmudCommitteeMember,
   listGmudsForClientSync,
+  getGmudLinksByMassivas,
+  listGmudsAccessNetworkInWindow,
 } from './gmudStore.js';
-import { changesCommitteeDecision, isGmudAprovadaFinal, podeDecidirComoComite } from './lib/gmudCommittee.js';
+import {
+  assertPodeGerirLista,
+  changesCommitteeDecision,
+  COMMITTEE_LIST_KEY,
+  isGmudAprovadaFinal,
+  podeDecidirComoComite,
+} from './lib/gmudCommittee.js';
 import { aggregatePlatform, aggregateVoalle } from './gmudIndicators.js';
 import { validateGmudDateWindow, canEditGmudRequest, safeErrorMessage as _safeErrorMessage } from './gmudValidation.js';
 import {
@@ -197,14 +206,26 @@ import {
   createLimitador,
   validarEscopoClientes,
 } from './lib/gmudEscopoClientes.js';
-import { camposAlterados, motivoSemEdicao } from './lib/gmudEdicao.js';
+import { camposAlterados, motivoSemEdicao, motivoSemReenvio } from './lib/gmudEdicao.js';
+import { origemClientesHsm, recebeHsmCorporativo } from './lib/gmudCorporateHsm.js';
 import {
   MASSIVA_FINALIZE_MODES,
   cleanupMassivaAffected,
   finalizeMassivaInElleven,
   nowBrazilIsoLike,
   cancelLinkedInfraProtocol,
+  cancelLinkedMassivaProtocols,
+  retryPendingCascades,
 } from './lib/massivaEllevenClose.js';
+import {
+  buildSplitterConflictMessage,
+  canOverrideSplitterConflict,
+  groupSplitterConflicts,
+  gmudsOnSitePrefixes,
+  sitePrefixesFromSplitterLabels,
+  normalizeSplitterCodes,
+  SPLITTER_LOCK_TTL_SECONDS,
+} from './lib/massivaSplitterGuard.js';
 import logger, { captureConsole } from './logger.js';
 import { ROTA_POR_PPPOE_SQL, parseRotaPorPppoeBody } from './lib/rotaPorPppoe.js';
 
@@ -831,10 +852,53 @@ const massivaConferenciaStore = createMassivaConferenciaStore({
   password: process.env.MASSIVA_MYSQL_PASSWORD,
   database: process.env.MASSIVA_MYSQL_DATABASE,
 });
+/** Grava o desfecho local da cascata: encerramento ou cancelamento, conforme o modo. */
+function registerMassivaLocalByMode(input) {
+  return input?.mode === MASSIVA_FINALIZE_MODES.ENCERRAR
+    ? massivaHistoryStore.registerClose(input)
+    : massivaHistoryStore.registerCancel(input);
+}
+
+// Nova tentativa das cascatas massiva<->infra que falharam (MBA-1982). Usada pela conferência e pelo endpoint manual.
+function retryMassivaCascades(actorName = 'conferencia-elleven') {
+  return retryPendingCascades(
+    { closedBy: actorName, closedAt: nowBrazilIsoLike() },
+    {
+      listPending: () => massivaHistoryStore.listCascadePending({ limit: 50 }),
+      resolve: (a) => massivaHistoryStore.resolveCascadePending(a),
+      fail: (a) => massivaHistoryStore.failCascadePending(a),
+      finalize: finalizeMassivaInElleven,
+      cleanup: cleanupMassivaAffected,
+      registerCancel: registerMassivaLocalByMode,
+      logger,
+    },
+  );
+}
+
 const massivaConferenciaService = createConferenciaService({
   store: massivaConferenciaStore,
   env: process.env,
   logger,
+  // Infra cancelada direto no Elleven: cancela as massivas abertas ligadas a ela.
+  onInfraCancelled: ({ infraAssignmentId, infraProtocol, closedAt }) =>
+    cancelLinkedMassivaProtocols(
+      {
+        infraAssignmentId,
+        infraProtocol,
+        description: 'Infra cancelada no Elleven (conferência).',
+        closedBy: 'conferencia-elleven',
+        closedAt: closedAt ?? nowBrazilIsoLike(),
+      },
+      {
+        getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
+        finalize: finalizeMassivaInElleven,
+        cleanup: cleanupMassivaAffected,
+        registerCancel: registerMassivaLocalByMode,
+        recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
+        logger,
+      },
+    ),
+  onRetryPending: () => retryMassivaCascades(),
 });
 
 // Só leitura: quais clientes já estão em outro evento aberto (aviso ao abrir nova massiva).
@@ -2199,6 +2263,132 @@ app.post('/api/massiva/clientes-em-evento', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Trava por splitter/CTO/PON (MBA-1979). Chamada pelo front ANTES de abrir no Elleven:
+//  - bloqueia (409) se já há massiva aberta no mesmo splitter ou se outra abertura está reservando-o;
+//  - admin pode passar por cima do conflito com justificativa (registrada em log);
+//  - reserva os splitters no banco por alguns minutos (chave única), liberada ao fim da abertura.
+// Sem MySQL de massivas configurado, não bloqueia (devolve skipped).
+// ---------------------------------------------------------------------------
+app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const codes = normalizeSplitterCodes(req.body?.splitterCodes);
+    if (!massivaHistoryStore.configured || codes.length === 0) {
+      return res.json({ success: true, data: { skipped: true, token: null } });
+    }
+    const perms = actor?.profile?.permissions ?? actor?.permissions ?? {};
+    const override = canOverrideSplitterConflict({
+      isAdmin: perms.isAdmin === true,
+      override: req.body?.override === true,
+      justification: req.body?.justification,
+    });
+
+    const conflicts = groupSplitterConflicts(await massivaHistoryStore.findOpenSplitterConflicts({ splitterCodes: codes }));
+    // GMUD de rede de acesso em execução agora no mesmo site (prefixo do rótulo do splitter x POP/Site da GMUD).
+    let gmudConflicts = [];
+    const prefixes = sitePrefixesFromSplitterLabels(req.body?.splitterLabels);
+    if (prefixes.length > 0) {
+      try {
+        gmudConflicts = gmudsOnSitePrefixes(await listGmudsAccessNetworkInWindow(brazilNowNaive()), prefixes);
+      } catch (gmudError) {
+        logger.warn('[massiva-splitter-guard] Falha ao consultar GMUDs em execução; seguindo sem essa regra.', { error: gmudError?.message });
+      }
+    }
+    if ((conflicts.length > 0 || gmudConflicts.length > 0) && !override) {
+      return res.status(409).json({
+        success: false,
+        code: 'splitter_conflict',
+        message: buildSplitterConflictMessage(conflicts, [], gmudConflicts),
+        data: { conflicts, gmudConflicts, canOverride: perms.isAdmin === true },
+      });
+    }
+
+    const token = crypto.randomUUID();
+    const locks = await massivaHistoryStore.acquireSplitterLocks({
+      splitterCodes: codes,
+      token,
+      ownerEmail: gmudActorEmail(actor),
+      ttlSeconds: SPLITTER_LOCK_TTL_SECONDS,
+    });
+    if (!locks.ok) {
+      return res.status(409).json({
+        success: false,
+        code: 'splitter_locked',
+        message: buildSplitterConflictMessage([], locks.held),
+        data: { held: locks.held },
+      });
+    }
+    if (conflicts.length > 0 || gmudConflicts.length > 0) {
+      logger.warn('[massiva-splitter-guard] Conflito de splitter liberado por admin.', {
+        gmudProtocols: gmudConflicts.map((g) => g.protocol),
+        by: gmudActorEmail(actor),
+        justification: String(req.body?.justification ?? '').trim(),
+        conflictProtocols: conflicts.map((c) => c.protocol),
+        splitterCodes: codes,
+      });
+    }
+    return res.json({ success: true, data: { token, overridden: conflicts.length > 0 || gmudConflicts.length > 0 } });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao reservar os splitters.'),
+    });
+  }
+});
+
+// Cascatas massiva<->infra que falharam e aguardam nova tentativa (MBA-1982).
+app.get('/api/massiva/cascade/pending', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await massivaHistoryStore.listCascadePending({ limit: 100 });
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha ao listar as cascatas pendentes.') });
+  }
+});
+
+app.post('/api/massiva/cascade/retry', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await retryMassivaCascades(gmudActorName(actor));
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha ao reprocessar as cascatas.') });
+  }
+});
+
+// Auditoria (leitura): splitters com mais de uma massiva aberta ao mesmo tempo.
+app.get('/api/massiva/splitter-guard/audit', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const data = await massivaHistoryStore.auditSplitterDuplicates();
+    res.json({ success: true, data });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    res.status(Number.isFinite(statusCode) ? statusCode : 500).json({ success: false, message: safeErrorMessage(error, 'Falha na auditoria de splitters.') });
+  }
+});
+
+app.post('/api/massiva/splitter-guard/release', async (req, res) => {
+  try {
+    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const token = String(req.body?.token ?? '').trim();
+    if (token === '') return res.json({ success: true, data: { released: 0 } });
+    const result = await massivaHistoryStore.releaseSplitterLocks({ token });
+    return res.json({ success: true, data: { released: result.released } });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao liberar os splitters.'),
+    });
+  }
+});
+
 app.post('/api/massiva/history/open', async (req, res) => {
   try {
     await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
@@ -2865,13 +3055,73 @@ app.post('/api/massiva/finalize', async (req, res) => {
 
     // 2b) Cancelar a massiva cancela também o protocolo de infra aberto junto com ela (se houver). A massiva já foi
     // cancelada: falha aqui vira aviso, não erro.
+    // Encerrar (MBA-1982, decisão do Aldex): também cascateia. A infra só é encerrada quando não resta outra massiva
+    // aberta ligada a ela (a infra é 1 por evento e pode servir a várias massivas).
     const infraCancel =
-      mode === MASSIVA_FINALIZE_MODES.CANCELAR && massivaHistoryStore.configured
+      massivaHistoryStore.configured
         ? await cancelLinkedInfraProtocol(
-            { protocol, description },
-            { getLink: (p) => massivaHistoryStore.getInfraLinkByProtocol(p), finalize: finalizeMassivaInElleven, logger },
+            { protocol, description, mode },
+            {
+              getLink: async (p) => {
+                const link = await massivaHistoryStore.getInfraLinkByProtocol(p);
+                if (link && mode === MASSIVA_FINALIZE_MODES.ENCERRAR) {
+                  const others = (await massivaHistoryStore.getOpenMassivasByInfraAssignment(link.infraAssignmentId)).filter(
+                    (m) => m.protocol !== p,
+                  );
+                  if (others.length > 0) return null;
+                }
+                return link;
+              },
+              finalize: finalizeMassivaInElleven,
+              recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
+              logger,
+            },
           )
         : null;
+
+    // 2c) Cancelamento reverso (MBA-1982): se o protocolo cancelado é a INFRA de massivas abertas, cancela-as também.
+    // Usa o finalize direto (não este endpoint), então não volta para a infra. Falha vira aviso.
+    const linkedMassivaCancel =
+      massivaHistoryStore.configured
+        ? await cancelLinkedMassivaProtocols(
+            {
+              infraAssignmentId: assignmentId,
+              infraProtocol: protocol,
+              description,
+              closedBy: gmudActorName(actor),
+              closedAt: nowBrazilIsoLike(),
+              mode,
+            },
+            {
+              getLinked: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
+              finalize: finalizeMassivaInElleven,
+              cleanup: cleanupMassivaAffected,
+              registerCancel: registerMassivaLocalByMode,
+              recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
+              logger,
+            },
+          )
+        : null;
+
+    // 2d) GMUDs vinculadas: registra na linha do tempo que a massiva foi cancelada/encerrada (a GMUD em si não muda).
+    void (async () => {
+      try {
+        const protocols = [
+          protocol,
+          ...(linkedMassivaCancel?.cancelled ?? []),
+        ];
+        for (const l of await getGmudLinksByMassivas(protocols)) {
+          await logGmudEvent({
+            voalleProtocol: l.gmudProtocol,
+            type: 'massiva_finalizada',
+            actor: gmudActorName(actor),
+            payload: { massivaProtocol: l.massivaProtocol, mode },
+          });
+        }
+      } catch (gmudLogError) {
+        logger.warn('[massiva-finalize] Não foi possível registrar o evento nas GMUDs vinculadas.', { error: gmudLogError?.message });
+      }
+    })();
 
     // 3) Histórico local. Elleven já finalizou: falha aqui vira aviso, não erro.
     const closedBy = gmudActorName(actor);
@@ -2904,7 +3154,7 @@ app.post('/api/massiva/finalize', async (req, res) => {
 
     return res.json({
       success: true,
-      data: { ok: true, ...(localHistoryWarning ? { localHistoryWarning } : {}), ...(infraCancel ? { infraCancel } : {}) },
+      data: { ok: true, ...(localHistoryWarning ? { localHistoryWarning } : {}), ...(infraCancel ? { infraCancel } : {}), ...(linkedMassivaCancel ? { linkedMassivaCancel } : {}) },
     });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
@@ -5044,6 +5294,11 @@ app.post('/api/gmud/create', async (req, res) => {
         message: 'Você não tem permissão para editar a GMUD de outro usuário.',
       });
     }
+    // Formulário de criação para GMUD já registrada não regrava nada: a mudança passa pela edição e pelas travas dela.
+    if (body.edicao !== true) {
+      const bloqueioReenvio = motivoSemReenvio(existing);
+      if (bloqueioReenvio) return res.status(409).json({ success: false, message: bloqueioReenvio });
+    }
 
     // Edição (antes da decisão do Comitê): só autor, Comitê ou quem aprova; protocolo, tipo e categoria não mudam.
     const edicao = body.edicao === true;
@@ -5410,7 +5665,12 @@ app.post('/api/gmud/team-approvers', async (req, res) => {
     const actor = await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
     const { areaId, userEmail, userDisplayName } = req.body ?? {};
     const createdBy = actor?.profile?.email || actor?.identity?.email || '';
+    const listKey = await getConfigListKey({ areaId });
+    assertPodeGerirLista(listKey, gmudCommitteeOpts(actor));
     const result = await addTeamApprover({ areaId, userEmail, userDisplayName, createdBy });
+    if (listKey === COMMITTEE_LIST_KEY) {
+      logger.info('[gmud-comite] Pessoa incluída no Comitê', { por: createdBy, email: result.userEmail });
+    }
     return res.status(201).json({ success: true, data: result });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
@@ -5424,12 +5684,17 @@ app.post('/api/gmud/team-approvers', async (req, res) => {
 // DELETE /api/gmud/team-approvers/:id — remove um aprovador.
 app.delete('/api/gmud/team-approvers/:id', async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
+    const actor = await requireSplittersPermission(req, 'canConfigureGmud', 'Voce nao tem permissao para configurar o modulo GMUD.');
     const id = Number.parseInt(req.params.id, 10);
     if (!Number.isFinite(id) || id <= 0) {
       return res.status(400).json({ success: false, message: 'ID inválido.' });
     }
+    const listKey = await getConfigListKey({ approverRowId: id });
+    assertPodeGerirLista(listKey, gmudCommitteeOpts(actor));
     const result = await removeTeamApprover(id);
+    if (listKey === COMMITTEE_LIST_KEY) {
+      logger.info('[gmud-comite] Pessoa retirada do Comitê', { por: gmudActorEmail(actor), linha: id });
+    }
     return res.json({ success: true, data: result });
   } catch (error) {
     const statusCode = Number(error?.statusCode ?? 500);
@@ -6712,7 +6977,8 @@ app.get('/api/gmud/corporate-hsm-preview', async (req, res) => {
 
     const daysAhead = Math.max(1, Math.min(30, Number.parseInt(String(req.query.daysAhead ?? '7'), 10) || 7));
 
-    const gmudRows = await listGmudUpcomingForHsm(daysAhead);
+    // Só GMUD de rede ainda aberta (cancelada no Elleven ou de Sistemas com POP/Site gravado não avisa ninguém).
+    const gmudRows = (await listGmudUpcomingForHsm(daysAhead)).filter(recebeHsmCorporativo);
 
     if (!gmudRows.length) {
       return res.json({ success: true, gmudCount: 0, data: [] });
@@ -6785,11 +7051,15 @@ app.get('/api/gmud/corporate-hsm-preview', async (req, res) => {
         let clientes = [];
         try {
           const rotas = gmud.escopoRotas ?? [];
-          const { rows } = rotas.length > 0
-            ? await pool.query(scopedQuery, [gmud.popSite, [...new Set(rotas.map((r) => r.apCode))]])
-            : await pool.query(corporateQuery, [gmud.popSite, CORPORATE_INSIGNIAS]);
+          // Mesma regra da lista que a tela mostra: só o POP/Site, sem "site inteiro" marcado, não impacta ninguém.
+          const origem = origemClientesHsm(gmud);
+          const { rows } = origem === 'nenhum'
+            ? { rows: [] }
+            : origem === 'rotas'
+              ? await pool.query(scopedQuery, [gmud.popSite, [...new Set(rotas.map((r) => r.apCode))]])
+              : await pool.query(corporateQuery, [gmud.popSite, CORPORATE_INSIGNIAS]);
           const seen = new Set();
-          for (const r of rotas.length > 0 ? rows.filter((row) => rowMatchesEscopoRotas(row, rotas)) : rows) {
+          for (const r of origem === 'rotas' ? rows.filter((row) => rowMatchesEscopoRotas(row, rotas)) : rows) {
             const cliente = {
               nome: (r.nome ?? '').trim(),
               telefone: (r.telefone ?? '').trim(),

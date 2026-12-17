@@ -38,6 +38,12 @@ export function createMassivaConferenciaStore(config, { poolFactory = mysql.crea
       async countRecovered() {
         return 0;
       },
+      async reconcileFinalizada() {
+        return { updated: false };
+      },
+      async getOpenMassivasLinkedToInfra() {
+        return [];
+      },
       async end() {},
     };
   }
@@ -122,6 +128,45 @@ export function createMassivaConferenciaStore(config, { poolFactory = mysql.crea
         }
         throw error;
       }
+    },
+
+    /**
+     * Grava o desfecho do Elleven numa massiva que o histórico ainda tem como 'aberta'. Só muda linha 'aberta'
+     * (idempotente; nunca sobrescreve encerramento já registrado pela plataforma).
+     */
+    async reconcileFinalizada({ protocol, status, closedAt, closeDescription, closedBy }) {
+      if (status !== 'cancelada' && status !== 'encerrada') return { updated: false };
+      const columns = await loadColumns();
+      const sets = ['status = ?'];
+      const params = [status];
+      for (const [name, value] of [['closed_at', closedAt], ['close_description', closeDescription], ['closed_by', closedBy]]) {
+        if (columns.has(name) && value !== undefined && value !== null) {
+          sets.push(`${name} = ?`);
+          params.push(value);
+        }
+      }
+      params.push(Number(protocol));
+      const [result] = await pool.query(`UPDATE massiva_history SET ${sets.join(', ')} WHERE protocol = ? AND status = 'aberta'`, params);
+      return { updated: Number(result?.affectedRows ?? 0) > 0 };
+    },
+
+    /** Massivas ABERTAS ligadas a estas infras: [{ protocol, assignmentId, infraAssignmentId }]. Somente leitura. */
+    async getOpenMassivasLinkedToInfra(infraAssignmentIds) {
+      const ids = [...new Set((Array.isArray(infraAssignmentIds) ? infraAssignmentIds : []).map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+      if (ids.length === 0) return [];
+      const columns = await loadColumns();
+      if (!columns.has('infra_assignment_id')) return [];
+      const out = [];
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const [rows] = await pool.query(
+          "SELECT protocol, assignment_id, infra_assignment_id FROM massiva_history WHERE status = 'aberta' AND infra_assignment_id IN (?)",
+          [ids.slice(i, i + CHUNK)],
+        );
+        for (const r of rows) {
+          out.push({ protocol: Number(r.protocol), assignmentId: Number(r.assignment_id), infraAssignmentId: Number(r.infra_assignment_id) });
+        }
+      }
+      return out;
     },
 
     /** Quantas linhas foram recuperadas nos últimos N dias (somente leitura). */

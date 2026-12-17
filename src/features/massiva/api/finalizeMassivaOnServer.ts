@@ -17,9 +17,17 @@ type FinalizeMassivaInput = {
 /** Cancelar a massiva também cancela o protocolo de infra aberto junto (quando existe). */
 export type InfraCancelResult = { protocol: number | null; ok: boolean; reason?: string }
 
+/** Cancelar a INFRA também cancela as massivas abertas ligadas a ela (cancelamento reverso). */
+export type LinkedMassivaCancelResult = { cancelled: Array<number | null>; failed: Array<{ protocol: number | null; reason?: string }> }
+
 export type FinalizeMassivaOnServerResult =
   /** O backend encerrou/cancelou de ponta a ponta (Elleven, afetados e histórico local). */
-  | { handled: true; localHistoryWarning?: string; infraCancel?: InfraCancelResult }
+  | {
+      handled: true
+      localHistoryWarning?: string
+      infraCancel?: InfraCancelResult
+      linkedMassivaCancel?: LinkedMassivaCancelResult
+    }
   /** O backend não tem o gateway configurado: use o fluxo antigo, feito pelo navegador. */
   | { handled: false }
 
@@ -47,7 +55,7 @@ export async function finalizeMassivaOnServer(
     success?: boolean
     code?: string
     message?: string
-    data?: { localHistoryWarning?: string; infraCancel?: InfraCancelResult }
+    data?: { localHistoryWarning?: string; infraCancel?: InfraCancelResult; linkedMassivaCancel?: LinkedMassivaCancelResult }
   } | null
 
   if (response.status === 503 && parsed?.code === 'gateway_not_configured') {
@@ -60,5 +68,6 @@ export async function finalizeMassivaOnServer(
     handled: true,
     localHistoryWarning: parsed.data?.localHistoryWarning,
     ...(parsed.data?.infraCancel ? { infraCancel: parsed.data.infraCancel } : {}),
+    ...(parsed.data?.linkedMassivaCancel ? { linkedMassivaCancel: parsed.data.linkedMassivaCancel } : {}),
   }
 }
