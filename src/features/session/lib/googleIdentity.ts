@@ -83,13 +83,13 @@ export function clearInteractiveLoginFailure(): void {
   sessionStorage.removeItem(GOOGLE_INTERACTIVE_FAILURE_AT_STORAGE_KEY)
 }
 
-export function shouldBackoffSilentRefresh(nowMs = Date.now()): boolean {
+export function shouldBackoffSilentRefresh(nowMs = Date.now(), windowMs = 60_000): boolean {
   const raw = sessionStorage.getItem(GOOGLE_SILENT_FAILURE_AT_STORAGE_KEY)
   if (!raw) return false
 
   const lastFailureAt = Number(raw)
   if (!Number.isFinite(lastFailureAt)) return false
-  return nowMs - lastFailureAt < 60_000
+  return nowMs - lastFailureAt < windowMs
 }
 
 export function shouldBackoffInteractiveLogin(nowMs = Date.now()): boolean {
@@ -99,6 +99,18 @@ export function shouldBackoffInteractiveLogin(nowMs = Date.now()): boolean {
   const lastFailureAt = Number(raw)
   if (!Number.isFinite(lastFailureAt)) return false
   return nowMs - lastFailureAt < 10_000
+}
+
+/**
+ * O Google sempre volta para a raiz: repõe a tela em que a pessoa estava. O router já leu a URL
+ * ao ser importado, antes daqui; o `popstate` faz ele acompanhar, senão só o endereço mudaria.
+ */
+function restoreReturnPath(params: URLSearchParams): void {
+  const state = params.get('state')?.trim() ?? ''
+  if (state.startsWith('/') && !state.startsWith('//')) {
+    window.history.replaceState(window.history.state, '', state)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+  }
 }
 
 export function readGoogleIdTokenFromCallback(): GoogleCallbackResult {
@@ -123,6 +135,7 @@ export function readGoogleIdTokenFromCallback(): GoogleCallbackResult {
     } else {
       registerInteractiveLoginFailure()
     }
+    restoreReturnPath(params)
     return { kind: 'error', error, mode }
   }
 
@@ -142,10 +155,7 @@ export function readGoogleIdTokenFromCallback(): GoogleCallbackResult {
   clearSilentRefreshFailure()
   clearInteractiveLoginFailure()
 
-  const state = params.get('state')?.trim() ?? ''
-  if (state && state.startsWith('/')) {
-    window.history.replaceState({}, '', state)
-  }
+  restoreReturnPath(params)
 
   return {
     kind: 'token',
