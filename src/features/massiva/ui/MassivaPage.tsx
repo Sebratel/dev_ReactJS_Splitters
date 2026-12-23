@@ -17,6 +17,7 @@ import {
   GMUD_SISTEMAS_EXTERNOS_OPTIONS,
 } from '@/features/gmud/model/gmudForm'
 import type { MassivaOpeningPreparationView } from '@/features/massiva/model/massivaOpeningBasis'
+import { useMassivaSummaryTotals } from '@/features/massiva/hooks/useMassivaSummaryTotals'
 import { BottomActionBar } from '@/features/massiva/ui/BottomActionBar'
 import { MassivaSubjectSelector } from '@/features/massiva/ui/MassivaSubjectSelector'
 import {
@@ -88,6 +89,8 @@ function readMassivaPageUiState(): MassivaPageUiState {
     return { currentStep: 'rota', selectedSubjectId: null }
   }
 }
+
+const EMPTY_SUMMARY_TOTALS = { totalAffected: 0, totalPppoes: 0, totalCorporateAffected: 0 }
 
 export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
   const location = useLocation()
@@ -254,10 +257,25 @@ export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
     ]
   }, [configuredRoutes, currentStep, isSistema, localPreview.view.status, readiness.status, routesWithExplicitSplitters])
 
+  // Depois de aberta, os próprios clientes apareceriam como "em outro evento": volta à prévia.
+  const summaryTotals = useMassivaSummaryTotals(
+    !isSistema && localPreview.openingPreparation.status === 'prepared'
+      ? localPreview.openingPreparation.basis
+      : null,
+    localPreview.view.status === 'success' ? localPreview.view.totals : EMPTY_SUMMARY_TOTALS,
+    !isSistema && !openMutation.isPending && !openMutation.isSuccess,
+  )
+  const excludedNote =
+    summaryTotals.excludedCount === 0
+      ? ''
+      : summaryTotals.excludedCount === 1
+        ? ' (1 já em outro evento fica de fora)'
+        : ` (${summaryTotals.excludedCount} já em outro evento ficam de fora)`
+
   const summary = isSistema
     ? (selectedSubject?.label ?? 'Sistemas')
     : localPreview.view.status === 'success'
-      ? `${localPreview.view.totals.totalAffected} clientes afetados - ${localPreview.view.totals.totalPppoes} PPPoEs - ${localPreview.view.totals.totalCorporateAffected} corporativos`
+      ? `${summaryTotals.totals.totalAffected} clientes afetados - ${summaryTotals.totals.totalPppoes} PPPoEs - ${summaryTotals.totals.totalCorporateAffected} corporativos${excludedNote}`
       : configuredRoutes > 0
         ? `${configuredRoutes} rota(s) configurada(s)`
         : 'Nenhuma rota pronta para abertura'
@@ -461,6 +479,8 @@ export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
         onRetryPersonId={refetchPersonId}
         solicitationTypeLabel={isSistema ? undefined : selectedSubject?.label}
         hideNetworkFields={isSistema}
+        opening={openMutation.isPending}
+        justOpenedProtocols={openMutation.data?.results.flatMap((r) => (r.protocol != null ? [r.protocol] : []))}
         sistemaOptions={
           selectedSubjectId === 'sistemas-internos'
             ? GMUD_SISTEMAS_INTERNOS_OPTIONS
@@ -532,7 +552,10 @@ export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
               error={openMutation.error}
               successPayload={openMutation.data}
               apTitleByCode={apTitleByCode}
-              onSubmit={canOpenMassiva ? openMutation.submitOpen : () => {}}
+              onSubmit={canOpenMassiva ? () => openMutation.submitOpen() : () => {}}
+              onSubmitOverride={
+                canOpenMassiva ? (justification) => openMutation.submitOpen({ justification }) : undefined
+              }
               onDismiss={openMutation.dismissMutation}
             />
           )}
