@@ -876,14 +876,17 @@ export function createMassivaHistoryStore(config) {
     return { infraProtocol: normalizePositiveInt(r?.infra_protocol), infraAssignmentId };
   }
 
-  /** Massivas ABERTAS ligadas a um protocolo de infra (cancelamento reverso, MBA-1982). */
+  /**
+   * Massivas ABERTAS ligadas a um protocolo de infra (MBA-1982). Inclui as sem assignment_id (assignmentId null):
+   * elas não podem ser canceladas em cascata, mas impedem que a infra seja cancelada.
+   */
   async function getOpenMassivasByInfraAssignment(infraAssignmentIdInput) {
     await ensureReady();
     if (!hasInfraProtocolColumns) return [];
     const infraAssignmentId = normalizePositiveInt(infraAssignmentIdInput);
     if (infraAssignmentId === null) return [];
     const [rows] = await dataPool.query(
-      "SELECT DISTINCT protocol, assignment_id FROM massiva_history WHERE infra_assignment_id = ? AND status = 'aberta' AND protocol IS NOT NULL AND assignment_id IS NOT NULL",
+      "SELECT DISTINCT protocol, assignment_id FROM massiva_history WHERE infra_assignment_id = ? AND status = 'aberta' AND protocol IS NOT NULL",
       [infraAssignmentId],
     );
     return (Array.isArray(rows) ? rows : []).map((r) => ({
@@ -961,6 +964,7 @@ export function createMassivaHistoryStore(config) {
       `INSERT INTO massiva_cascade_pending (kind, origin_protocol, target_protocol, target_assignment_id, description, mode, last_error)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
+         origin_protocol = VALUES(origin_protocol),
          mode = VALUES(mode),
          attempts = IF(status = 'resolvida', 1, attempts + 1),
          status = 'pendente',

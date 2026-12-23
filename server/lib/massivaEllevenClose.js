@@ -114,8 +114,13 @@ export async function cleanupMassivaAffected({ protocol }, { env = process.env, 
 /**
  * Cancelar a massiva cancela também o protocolo de infraestrutura aberto junto com ela (se houver).
  * Chamada DEPOIS de a massiva ser cancelada no Elleven: qualquer falha aqui vira aviso, nunca erro.
- * Retorna null (sem infra) ou { protocol, ok, reason? }.
+ * ENCERRAR a massiva não mexe na infra: o encerramento da infra fica a cargo do setor responsável.
+ * Infra compartilhada (1 por evento, várias massivas): só é cancelada junto com a ÚLTIMA massiva aberta dela.
+ * Retorna null (sem infra, ou modo encerrar), { protocol, ok, reason? } ou, se a infra ainda atende outras
+ * massivas abertas, { protocol, ok: true, keptOpen: true, openMassivas: [protocolos] }.
+ * `unverified: true` numa falha = não deu para saber se outras massivas dependem da infra.
  *  - getLink(protocol): { infraProtocol, infraAssignmentId } | null (do histórico local);
+ *  - getOpenMassivas(infraAssignmentId): [{ protocol }] das massivas ABERTAS ligadas à infra;
  *  - finalize({ assignmentId, description, mode }): mesma função usada para cancelar a massiva.
  */
 export const PENDING_KIND_INFRA = 'massiva_para_infra';
@@ -131,15 +136,30 @@ async function safeRecord(recordPending, entry, logger) {
   }
 }
 
+/** Protocolos das massivas abertas ligadas à infra, fora `exceptProtocol`. */
+async function openMassivasOnInfra(infraAssignmentId, getOpenMassivas, exceptProtocol = null) {
+  const rows = (await getOpenMassivas(infraAssignmentId)) ?? [];
+  return rows.map((m) => Number(m?.protocol)).filter((p) => p > 0 && p !== Number(exceptProtocol));
+}
+
 export async function cancelLinkedInfraProtocol(
   { protocol, description, mode = MASSIVA_FINALIZE_MODES.CANCELAR },
-  { getLink, finalize, recordPending, logger } = {},
+  { getLink, getOpenMassivas, finalize, recordPending, logger } = {},
 ) {
+  if (mode !== MASSIVA_FINALIZE_MODES.CANCELAR) return null;
+  let link = null;
+  let checked = false;
+  const text = `Cancelado junto com a massiva ${protocol}: ${description}`.slice(0, 4000);
   try {
-    const link = await getLink(protocol);
+    link = await getLink(protocol);
     if (!link || !(Number(link.infraAssignmentId) > 0)) return null;
-    const verbo = mode === MASSIVA_FINALIZE_MODES.ENCERRAR ? 'Encerrado' : 'Cancelado';
-    const text = `${verbo} junto com a massiva ${protocol}: ${description}`.slice(0, 4000);
+    // Se esta consulta falhar, cai no catch: na dúvida a infra NÃO é cancelada (vira aviso e nova tentativa).
+    const others = await openMassivasOnInfra(link.infraAssignmentId, getOpenMassivas, protocol);
+    checked = true;
+    if (others.length > 0) {
+      logger?.info?.('[massiva-finalize] Infra mantida aberta: ainda atende outras massivas.', { protocol, infra: link.infraProtocol, openMassivas: others });
+      return { protocol: link.infraProtocol ?? null, ok: true, keptOpen: true, openMassivas: others };
+    }
     const result = await finalize({
       assignmentId: link.infraAssignmentId,
       description: text,
@@ -161,7 +181,20 @@ export async function cancelLinkedInfraProtocol(
     return { protocol: link.infraProtocol ?? null, ok: true };
   } catch (error) {
     logger?.warn?.('[massiva-finalize] Falha ao cancelar o protocolo de infra.', { protocol, error: error?.message });
-    return { protocol: null, ok: false, reason: error?.message ?? 'erro desconhecido' };
+    const reason = error?.message ?? 'erro desconhecido';
+    if (Number(link?.infraAssignmentId) > 0) {
+      // A nova tentativa confere de novo se há outra massiva aberta antes de cancelar a infra.
+      await safeRecord(recordPending, {
+        kind: PENDING_KIND_INFRA,
+        originProtocol: protocol,
+        targetProtocol: link.infraProtocol ?? null,
+        targetAssignmentId: link.infraAssignmentId,
+        description: text,
+        mode,
+        error: reason,
+      }, logger);
+    }
+    return { protocol: link?.infraProtocol ?? null, ok: false, ...(checked ? {} : { unverified: true }), reason };
   }
 }
 
@@ -222,13 +255,16 @@ export async function cancelLinkedMassivaProtocols(
  * Nova tentativa das cascatas que falharam (MBA-1982). Para cada pendência: cancela o alvo no Elleven (se o
  * Elleven já o tem finalizado, o finalize pode recusar — por isso a tela/relatório mostra a última falha).
  * Alvo massiva: também limpa afetados e grava o cancelamento local. Alvo infra: só o Elleven.
- * Nunca lança. Retorna { tried, resolved, failed }.
+ * Pendência massiva -> infra que não vale mais é baixada sem tocar no Elleven (`discarded`): a de modo
+ * encerrar (regra antiga; hoje encerrar a massiva não encerra a infra) e a de infra que ainda atende massiva
+ * aberta (o cancelamento da última refaz a cascata).
+ * Nunca lança. Retorna { tried, resolved, failed, discarded }.
  */
 export async function retryPendingCascades(
   { closedBy, closedAt } = {},
-  { listPending, resolve, fail, finalize, cleanup, registerCancel, logger } = {},
+  { listPending, resolve, fail, finalize, cleanup, registerCancel, getOpenMassivas, logger } = {},
 ) {
-  const out = { tried: 0, resolved: 0, failed: 0 };
+  const out = { tried: 0, resolved: 0, failed: 0, discarded: 0 };
   let pending = [];
   try {
     pending = (await listPending()) ?? [];
@@ -240,6 +276,17 @@ export async function retryPendingCascades(
     out.tried += 1;
     try {
       const mode = p.mode === MASSIVA_FINALIZE_MODES.ENCERRAR ? MASSIVA_FINALIZE_MODES.ENCERRAR : MASSIVA_FINALIZE_MODES.CANCELAR;
+      if (p.kind === PENDING_KIND_INFRA) {
+        const obsolete =
+          mode === MASSIVA_FINALIZE_MODES.ENCERRAR ||
+          (await openMassivasOnInfra(p.targetAssignmentId, getOpenMassivas, p.originProtocol)).length > 0;
+        if (obsolete) {
+          await resolve({ id: p.id });
+          out.discarded += 1;
+          logger?.info?.('[massiva-cascade] Pendência baixada sem cancelar a infra.', { id: p.id, mode, infra: p.targetProtocol });
+          continue;
+        }
+      }
       const result = await finalize({ assignmentId: p.targetAssignmentId, description: p.description, mode });
       if (!result.ok) throw new Error(result.reason || 'Elleven recusou o cancelamento.');
       if (p.kind === PENDING_KIND_MASSIVA && p.targetProtocol) {

@@ -862,6 +862,7 @@ function retryMassivaCascades(actorName = 'conferencia-elleven') {
       finalize: finalizeMassivaInElleven,
       cleanup: cleanupMassivaAffected,
       registerCancel: registerMassivaLocalByMode,
+      getOpenMassivas: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
       logger,
     },
   );
@@ -2262,6 +2263,42 @@ app.post('/api/massiva/clientes-em-evento', async (req, res) => {
 //  - reserva os splitters no banco por alguns minutos (chave única), liberada ao fim da abertura.
 // Sem MySQL de massivas configurado, não bloqueia (devolve skipped).
 // ---------------------------------------------------------------------------
+/** Massivas abertas nos mesmos splitters e GMUDs de rede de acesso em execução no mesmo site. Somente leitura. */
+async function findSplitterGuardConflicts({ codes, labels }) {
+  const conflicts = groupSplitterConflicts(await massivaHistoryStore.findOpenSplitterConflicts({ splitterCodes: codes }));
+  // GMUD de rede de acesso em execução agora no mesmo site (prefixo do rótulo do splitter x POP/Site da GMUD).
+  let gmudConflicts = [];
+  const prefixes = sitePrefixesFromSplitterLabels(labels);
+  if (prefixes.length > 0) {
+    try {
+      gmudConflicts = gmudsOnSitePrefixes(await listGmudsAccessNetworkInWindow(brazilNowNaive()), prefixes);
+    } catch (gmudError) {
+      logger.warn('[massiva-splitter-guard] Falha ao consultar GMUDs em execução; seguindo sem essa regra.', { error: gmudError?.message });
+    }
+  }
+  return { conflicts, gmudConflicts };
+}
+
+// Prévia da trava para a tela avisar ANTES do clique em "Abrir massiva". Não reserva nem bloqueia nada.
+app.post('/api/massiva/splitter-guard/check', async (req, res) => {
+  try {
+    const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
+    const codes = normalizeSplitterCodes(req.body?.splitterCodes);
+    if (!massivaHistoryStore.configured || codes.length === 0) {
+      return res.json({ success: true, data: { conflicts: [], gmudConflicts: [], canOverride: false } });
+    }
+    const perms = actor?.profile?.permissions ?? actor?.permissions ?? {};
+    const found = await findSplitterGuardConflicts({ codes, labels: req.body?.splitterLabels });
+    return res.json({ success: true, data: { ...found, canOverride: perms.isAdmin === true } });
+  } catch (error) {
+    const statusCode = Number(error?.statusCode ?? 500);
+    return res.status(Number.isFinite(statusCode) ? statusCode : 500).json({
+      success: false,
+      message: safeErrorMessage(error, 'Falha ao consultar os splitters.'),
+    });
+  }
+});
+
 app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
   try {
     const actor = await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
@@ -2276,17 +2313,7 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
       justification: req.body?.justification,
     });
 
-    const conflicts = groupSplitterConflicts(await massivaHistoryStore.findOpenSplitterConflicts({ splitterCodes: codes }));
-    // GMUD de rede de acesso em execução agora no mesmo site (prefixo do rótulo do splitter x POP/Site da GMUD).
-    let gmudConflicts = [];
-    const prefixes = sitePrefixesFromSplitterLabels(req.body?.splitterLabels);
-    if (prefixes.length > 0) {
-      try {
-        gmudConflicts = gmudsOnSitePrefixes(await listGmudsAccessNetworkInWindow(brazilNowNaive()), prefixes);
-      } catch (gmudError) {
-        logger.warn('[massiva-splitter-guard] Falha ao consultar GMUDs em execução; seguindo sem essa regra.', { error: gmudError?.message });
-      }
-    }
+    const { conflicts, gmudConflicts } = await findSplitterGuardConflicts({ codes, labels: req.body?.splitterLabels });
     if ((conflicts.length > 0 || gmudConflicts.length > 0) && !override) {
       return res.status(409).json({
         success: false,
@@ -3045,25 +3072,47 @@ app.post('/api/massiva/finalize', async (req, res) => {
     // 2) Limpeza dos afetados no gateway (auxiliar; falha não desfaz o encerramento).
     await cleanupMassivaAffected({ protocol });
 
+    // 2a) Histórico local. Elleven já finalizou: falha aqui vira aviso, não erro. Vem ANTES da cascata: dois
+    // cancelamentos simultâneos na mesma infra não podem se ver como abertos (a infra ficaria aberta para sempre).
+    const closedBy = gmudActorName(actor);
+    let localHistoryWarning;
+    try {
+      if (!massivaHistoryStore.configured) {
+        localHistoryWarning = 'Histórico local de massivas não configurado no MySQL.';
+      } else {
+        const base = { protocol, assignmentId, closeDescription: description, closedAt: nowBrazilIsoLike(), closedBy };
+        const saved =
+          mode === MASSIVA_FINALIZE_MODES.CANCELAR
+            ? await massivaHistoryStore.registerCancel(base)
+            : await massivaHistoryStore.registerClose({
+                ...base,
+                tipoIncidente: req.body?.tipoIncidente ?? null,
+                impacto: req.body?.impacto ?? null,
+                area: req.body?.area ?? null,
+                tecnologia: req.body?.tecnologia ?? null,
+                classificacao: req.body?.classificacao ?? null,
+                cnl: req.body?.cnl ?? null,
+              });
+        if (!saved || Number(saved.updated ?? 0) === 0) {
+          localHistoryWarning = 'Finalizada no Elleven, mas não há registro local desse protocolo para atualizar.';
+        }
+      }
+    } catch (localError) {
+      logger.error('[massiva-finalize] Falha ao gravar o histórico local.', { protocol, mode, error: localError?.message });
+      localHistoryWarning = `Finalizada no Elleven, mas o registro local falhou: ${localError?.message ?? 'erro desconhecido'}.`;
+    }
+
     // 2b) Cancelar a massiva cancela também o protocolo de infra aberto junto com ela (se houver). A massiva já foi
     // cancelada: falha aqui vira aviso, não erro.
-    // Encerrar (MBA-1982, decisão do Aldex): também cascateia. A infra só é encerrada quando não resta outra massiva
-    // aberta ligada a ela (a infra é 1 por evento e pode servir a várias massivas).
+    // Encerrar a massiva NÃO encerra a infra (o setor responsável encerra). E a infra é 1 por evento: se ainda atende
+    // outra massiva aberta, também não é cancelada. As duas regras ficam em cancelLinkedInfraProtocol.
     const infraCancel =
       massivaHistoryStore.configured
         ? await cancelLinkedInfraProtocol(
             { protocol, description, mode },
             {
-              getLink: async (p) => {
-                const link = await massivaHistoryStore.getInfraLinkByProtocol(p);
-                if (link && mode === MASSIVA_FINALIZE_MODES.ENCERRAR) {
-                  const others = (await massivaHistoryStore.getOpenMassivasByInfraAssignment(link.infraAssignmentId)).filter(
-                    (m) => m.protocol !== p,
-                  );
-                  if (others.length > 0) return null;
-                }
-                return link;
-              },
+              getLink: (p) => massivaHistoryStore.getInfraLinkByProtocol(p),
+              getOpenMassivas: (id) => massivaHistoryStore.getOpenMassivasByInfraAssignment(id),
               finalize: finalizeMassivaInElleven,
               recordPending: (e) => massivaHistoryStore.recordCascadePending(e),
               logger,
@@ -3114,35 +3163,6 @@ app.post('/api/massiva/finalize', async (req, res) => {
         logger.warn('[massiva-finalize] Não foi possível registrar o evento nas GMUDs vinculadas.', { error: gmudLogError?.message });
       }
     })();
-
-    // 3) Histórico local. Elleven já finalizou: falha aqui vira aviso, não erro.
-    const closedBy = gmudActorName(actor);
-    let localHistoryWarning;
-    try {
-      if (!massivaHistoryStore.configured) {
-        localHistoryWarning = 'Histórico local de massivas não configurado no MySQL.';
-      } else {
-        const base = { protocol, assignmentId, closeDescription: description, closedAt: nowBrazilIsoLike(), closedBy };
-        const saved =
-          mode === MASSIVA_FINALIZE_MODES.CANCELAR
-            ? await massivaHistoryStore.registerCancel(base)
-            : await massivaHistoryStore.registerClose({
-                ...base,
-                tipoIncidente: req.body?.tipoIncidente ?? null,
-                impacto: req.body?.impacto ?? null,
-                area: req.body?.area ?? null,
-                tecnologia: req.body?.tecnologia ?? null,
-                classificacao: req.body?.classificacao ?? null,
-                cnl: req.body?.cnl ?? null,
-              });
-        if (!saved || Number(saved.updated ?? 0) === 0) {
-          localHistoryWarning = 'Finalizada no Elleven, mas não há registro local desse protocolo para atualizar.';
-        }
-      }
-    } catch (localError) {
-      logger.error('[massiva-finalize] Falha ao gravar o histórico local.', { protocol, mode, error: localError?.message });
-      localHistoryWarning = `Finalizada no Elleven, mas o registro local falhou: ${localError?.message ?? 'erro desconhecido'}.`;
-    }
 
     return res.json({
       success: true,

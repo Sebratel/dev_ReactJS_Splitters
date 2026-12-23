@@ -5,6 +5,7 @@ vi.mock('@/shared/api/fetchWithSessionAuth', () => ({ fetchWithSessionAuth: (...
 vi.mock('@/shared/config/env', () => ({ env: { localBffUrl: 'http://bff' } }))
 
 import {
+  checkMassivaSplitters,
   collectSplitterCodes,
   MassivaSplitterCheckError,
   MassivaSplitterConflictError,
@@ -61,5 +62,29 @@ describe('reserveMassivaSplitters', () => {
   it('sem splitters não consulta o servidor', async () => {
     await expect(reserveMassivaSplitters([])).resolves.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('checkMassivaSplitters', () => {
+  it('devolve o que impediria a abertura, sem reservar', async () => {
+    const massiva = { protocol: 10, title: 'A', splitterCodes: ['S1'] }
+    const gmud = { protocol: 20, title: 'G', popSite: 'SLECE' }
+    fetchMock.mockResolvedValue(
+      json(200, { success: true, data: { conflicts: [massiva], gmudConflicts: [gmud], canOverride: true } }),
+    )
+    await expect(checkMassivaSplitters(['S1'], ['SLE-1'])).resolves.toEqual({
+      massivas: [massiva], gmuds: [gmud], canOverride: true,
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe('http://bff/api/massiva/splitter-guard/check')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      splitterCodes: ['S1'], splitterLabels: ['SLE-1'],
+    })
+  })
+
+  it('sem splitters não consulta; erro do servidor vira exceção', async () => {
+    await expect(checkMassivaSplitters([], [])).resolves.toMatchObject({ massivas: [], gmuds: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+    fetchMock.mockResolvedValue(json(500, { success: false }))
+    await expect(checkMassivaSplitters(['S1'], [])).rejects.toBeInstanceOf(MassivaSplitterCheckError)
   })
 })

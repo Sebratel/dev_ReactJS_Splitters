@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { trackUsageAction } from '@/features/analytics/api/trackUsageEvent'
 import { closeMassivaTicket } from '@/features/massiva/api/closeMassivaTicket'
 import { cancelMassivaTicket } from '@/features/massiva/api/cancelMassivaTicket'
+import { resolveMassivaInfraLink } from '@/features/massiva/lib/massivaInfraLink'
 import { updateMassivaClassification } from '@/features/massiva/api/updateMassivaClassification'
 import { MassivaClassificationFields } from '@/features/massiva/ui/MassivaClassificationFields'
 import {
@@ -485,6 +486,39 @@ export function MassivaTicketsSection({
     refetchOnMount: 'always',
   })
 
+  const cancellingInfra = useMemo(
+    () => (cancellingProtocol === null ? null : resolveMassivaInfraLink(historyQuery.data ?? [], cancellingProtocol)),
+    [historyQuery.data, cancellingProtocol],
+  )
+  const closingInfra = useMemo(
+    () => (closingProtocol === null ? null : resolveMassivaInfraLink(historyQuery.data ?? [], closingProtocol)),
+    [historyQuery.data, closingProtocol],
+  )
+
+// Avisos do último encerramento/cancelamento. A janela fecha no sucesso, então ficam na página — inclusive
+  // quando a lista falha ao recarregar.
+  const actionWarningBanner =
+    closeLocalWarning !== null || cancelLocalWarning !== null ? (
+    <div
+      role="status"
+      className="fixed bottom-24 left-1/2 z-50 flex w-[min(92vw,40rem)] -translate-x-1/2 items-start gap-3 rounded-lg border border-amber-300/80 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-lg dark:border-amber-800/60 dark:bg-amber-950 dark:text-amber-100"
+    >
+      <p className="min-w-0 flex-1 whitespace-pre-line">
+        {[closeLocalWarning, cancelLocalWarning].filter((w) => w !== null).join('\n')}
+      </p>
+      <button
+        type="button"
+        className="shrink-0 font-semibold underline-offset-2 hover:underline"
+        onClick={() => {
+          setCloseLocalWarning(null)
+          setCancelLocalWarning(null)
+        }}
+      >
+        Fechar
+      </button>
+    </div>
+    ) : null
+
 const { data: recentOpenTickets = [] } = useQuery({
     queryKey: massivaKeys.recentOpens(),
     queryFn: () => readRecentOpenTicketsFromStorage(),
@@ -781,6 +815,7 @@ const { data: recentOpenTickets = [] } = useQuery({
     return (
       <div className={embedded ? 'p-6' : ''}>
         <LoadingState label="Carregando massivas..." />
+        {actionWarningBanner}
       </div>
     )
   }
@@ -793,6 +828,7 @@ const { data: recentOpenTickets = [] } = useQuery({
           message={formatQueryError(view.error)}
           onRetry={() => refreshDashboard()}
         />
+        {actionWarningBanner}
       </div>
     )
   }
@@ -809,6 +845,7 @@ const { data: recentOpenTickets = [] } = useQuery({
           title="Nenhuma massiva"
           description="Não há protocolos no período com os filtros atuais. Tente a aba Todas, amplie o período (90d) ou clique em Atualizar."
         />
+        {actionWarningBanner}
       </div>
     )
   }
@@ -1167,6 +1204,8 @@ const { data: recentOpenTickets = [] } = useQuery({
         )}
       </div>
 
+      {actionWarningBanner}
+
       {selectedClosingTicket !== null ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-neutral-200 dark:border-white/10 bg-surface-container-lowest p-5 shadow-2xl">
@@ -1182,6 +1221,14 @@ const { data: recentOpenTickets = [] } = useQuery({
                 )
                 : null}
             </p>
+
+            {closingInfra !== null ? (
+              <p className="mt-2 rounded-lg border border-amber-200/70 dark:border-amber-800/50 bg-amber-50/60 dark:bg-amber-950/40 px-3 py-2 text-[11px] leading-snug text-amber-950 dark:text-amber-100">
+                O protocolo de infraestrutura{' '}
+                <span className="font-mono font-semibold">{closingInfra.infraProtocol ?? ''}</span>{' '}
+                <strong>não será encerrado</strong>: o encerramento dele fica a cargo do setor responsável.
+              </p>
+            ) : null}
 
             {selectedClosingTicket.assignmentId === null ? (
               <p className="mt-3 text-sm text-red-700 dark:text-red-200">
@@ -1211,11 +1258,6 @@ const { data: recentOpenTickets = [] } = useQuery({
                 {closeMutation.isError ? (
                   <p className="text-xs text-red-700 dark:text-red-200">
                     {formatQueryError(closeMutation.error)}
-                  </p>
-                ) : null}
-                {closeLocalWarning !== null ? (
-                  <p className="text-xs text-amber-700 dark:text-amber-200">
-                    ⚠️ {closeLocalWarning}
                   </p>
                 ) : null}
 
@@ -1298,11 +1340,25 @@ const { data: recentOpenTickets = [] } = useQuery({
               O cancelamento marca o protocolo como <strong>Cancelado</strong> na Voalle (não é
               encerramento). Use para aberturas equivocadas ou duplicadas.
             </p>
-            {selectedCancellingTicket.infraProtocol != null ? (
+            {cancellingInfra !== null ? (
               <p className="mt-2 rounded-lg border border-amber-200/70 dark:border-amber-800/50 bg-amber-50/60 dark:bg-amber-950/40 px-3 py-2 text-[11px] leading-snug text-amber-950 dark:text-amber-100">
                 O protocolo de infraestrutura{' '}
-                <span className="font-mono font-semibold">{selectedCancellingTicket.infraProtocol}</span>, aberto junto com
-                esta massiva, <strong>também será cancelado</strong>.
+                <span className="font-mono font-semibold">{cancellingInfra.infraProtocol ?? ''}</span>, aberto junto com
+                esta massiva,{' '}
+                {cancellingInfra.infraAssignmentId === null ? (
+                  <>
+                    <strong>não será cancelado automaticamente</strong>: confira-o no Elleven.
+                  </>
+                ) : cancellingInfra.otherOpenProtocols.length > 0 ? (
+                  <>
+                    <strong>continuará aberto</strong>: ainda atende{' '}
+                    <span className="font-mono">{cancellingInfra.otherOpenProtocols.join(', ')}</span>.
+                  </>
+                ) : (
+                  <>
+                    <strong>também será cancelado</strong>.
+                  </>
+                )}
               </p>
             ) : null}
 
@@ -1331,9 +1387,6 @@ const { data: recentOpenTickets = [] } = useQuery({
                   <p className="text-xs text-red-700 dark:text-red-200">
                     {formatQueryError(cancelMutation.error)}
                   </p>
-                ) : null}
-                {cancelLocalWarning !== null ? (
-                  <p className="text-xs text-amber-700 dark:text-amber-200">⚠️ {cancelLocalWarning}</p>
                 ) : null}
               </div>
             )}
@@ -1366,8 +1419,10 @@ const { data: recentOpenTickets = [] } = useQuery({
                     protocol: selectedCancellingTicket.protocol,
                     cancelDescription: cancelDescription.trim(),
                     cancelledBy: closedByLabel,
-                    infraProtocol: selectedCancellingTicket.infraProtocol ?? null,
-                    infraAssignmentId: selectedCancellingTicket.infraAssignmentId ?? null,
+                    infraProtocol: cancellingInfra?.infraProtocol ?? null,
+                    infraAssignmentId: cancellingInfra?.infraAssignmentId ?? null,
+                    infraOtherOpenProtocols: cancellingInfra?.otherOpenProtocols ?? [],
+                    infraLinkUnknown: historyQuery.data === undefined,
                   })
                 }}
               >
