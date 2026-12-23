@@ -32,6 +32,9 @@ http {
         # ── Gateway Elleven / Spring Boot (/api/v1/) ──────────────────────────
         # Declarado antes de /api/ — match mais específico tem precedência.
         location /api/v1/ {
+            # O Basic Auth abaixo é do sistema, não da pessoa: sem esta conferência qualquer um
+            # abriria/encerraria massiva sem login. O BFF valida o Bearer e a permissão.
+            auth_request           /_gateway_auth;
             proxy_pass             ${GATEWAY_ORIGIN};
             proxy_http_version     1.1;
             # Upstream HTTPS atrás de proxy com vários domínios: sem SNI o handshake falha
@@ -53,6 +56,23 @@ http {
             proxy_read_timeout     120s;
             proxy_connect_timeout  10s;
             proxy_send_timeout     120s;
+        }
+
+        # Subrequisição do auth_request acima (interna: não responde a chamadas de fora).
+        location = /_gateway_auth {
+            internal;
+            proxy_pass              ${BACKEND_ORIGIN}/api/auth/gateway-check;
+            proxy_http_version      1.1;
+            proxy_method            GET;
+            proxy_pass_request_body off;
+            proxy_set_header        Content-Length    "";
+            proxy_set_header        Host              $host;
+            proxy_set_header        X-Real-IP         $remote_addr;
+            proxy_set_header        X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header        X-Original-URI    $request_uri;
+            proxy_set_header        X-Original-Method $request_method;
+            proxy_connect_timeout   10s;
+            proxy_read_timeout      30s;
         }
 
         # ── BFF Node Express (/api/) ──────────────────────────────────────────

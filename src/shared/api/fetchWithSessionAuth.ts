@@ -1,16 +1,5 @@
-import { getOidcAccessToken } from '@/app/auth/oidcAccessToken'
-import { useSessionStore } from '@/features/session/store/sessionStore'
+import { resolveSessionBearer } from '@/shared/api/sessionBearer'
 import { logApiCall } from '@/shared/lib/callLogger'
-
-function readSessionToken(): string | null {
-  const oidc = getOidcAccessToken()
-  if (typeof oidc === 'string' && oidc.trim() !== '') return oidc
-
-  const fallback = useSessionStore.getState().sessionToken
-  if (typeof fallback === 'string' && fallback.trim() !== '') return fallback
-
-  return null
-}
 
 /** Timeout padrão para chamadas ao BFF local (Node/MySQL). */
 const LOCAL_BFF_TIMEOUT_MS = 30_000
@@ -24,9 +13,9 @@ export async function fetchWithSessionAuth(
   init?: RequestInit,
 ): Promise<Response> {
   const headers = new Headers(init?.headers)
-  const token = readSessionToken()
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`)
+  if (!headers.has('Authorization')) {
+    const token = await resolveSessionBearer()
+    if (token) headers.set('Authorization', `Bearer ${token}`)
   }
 
   const controller = new AbortController()
