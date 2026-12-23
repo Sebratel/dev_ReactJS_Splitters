@@ -116,6 +116,8 @@ export function StepAbertura({
     hideNetworkFields !== true,
     { opening, ignoreProtocols: justOpenedProtocols },
   )
+  const openingBlocked =
+    hideNetworkFields !== true && (splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0)
 
   // Assinatura da seleção (AP/slot/porta/splitters). Quando muda de fato, reseta os
   // campos da abertura (relato, quem identificou, protocolo de infra) para o padrão —
@@ -303,7 +305,7 @@ export function StepAbertura({
 
       {hideNetworkFields !== true ? (
         <MassivaClientConflictsAlert
-          openingBlocked={splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0}
+          openingBlocked={openingBlocked}
           conflicts={clientConflicts}
           includeAnyway={includeConflictingClients}
           onIncludeAnywayChange={setIncludeConflictingClients}
@@ -378,7 +380,7 @@ export function StepAbertura({
 
       {requestsByAp.length > 0 ? (
         <div className="space-y-3">
-          {readiness.status === 'ready-to-open' ? (
+          {readiness.status === 'ready-to-open' && !openingBlocked ? (
             <Notice
               title="Fluxo pronto"
               description="A abertura está pronta para envio. Revise a descrição e use a ação principal fixa no rodapé."
