@@ -10,6 +10,9 @@ vi.mock('@/features/session/store/sessionStore', () => ({
   useSessionStore: { getState: () => getSessionState() },
 }))
 
+// Sem o mock, a falta de token carrega o SDK real do Firebase e o teste estoura o tempo.
+vi.mock('@/shared/config/firebase', () => ({ firebaseAuth: null }))
+
 const { fetchWithSessionAuth } = await import('@/shared/api/fetchWithSessionAuth')
 
 /** Devolve os headers com que o `fetch` global foi chamado. */

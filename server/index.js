@@ -94,6 +94,7 @@ import {
   requireSplittersPermission,
 } from './firebaseAdminAuth.js';
 import { hubOnlyActive, hubSsoConfigured, verifyHubLaunchToken } from './hubSso.js';
+import { createMassivaAuthGuards } from './lib/massivaAuthGuards.js';
 import {
   readIsaPromptConfig,
   resetIsaPromptConfig,
@@ -316,6 +317,11 @@ app.use(
 );
 
 app.use(express.json({ limit: '512kb' }));
+
+const { requireActiveSession, requireMassivaAccess, gatewayCheck } = createMassivaAuthGuards({
+  requireUser: requireAuthenticatedSplittersUser,
+  requirePermission: requireSplittersPermission,
+});
 
 // safeErrorMessage, validateGmudDateWindow e canEditGmudRequest importados de gmudValidation.js
 const safeErrorMessage = (error, fallback) => _safeErrorMessage(error, fallback);
@@ -1506,6 +1512,10 @@ app.get('/api/auth/access', async (req, res) => {
   }
 });
 
+// Consultada pelo nginx (auth_request) antes de repassar /api/v1/* ao gateway, que só confere o
+// Basic Auth injetado pelo próprio nginx e não sabe quem é o usuário.
+app.get('/api/auth/gateway-check', gatewayCheck);
+
 /**
  * Executa funções async com limite de concorrência (evita fila sequencial longa no PG/MySQL).
  */
@@ -1790,7 +1800,7 @@ app.get('/api/splitters/access-points', async (_req, res) => {
   }
 });
 
-app.get('/api/massiva/routes', async (req, res) => {
+app.get('/api/massiva/routes', requireActiveSession, async (req, res) => {
   try {
     const query = `
       SELECT DISTINCT
@@ -1907,7 +1917,7 @@ function massivaConnectionsSummaryQuery(where) {
   `;
 }
 
-app.get('/api/massiva/connections', async (req, res) => {
+app.get('/api/massiva/connections', requireMassivaAccess, async (req, res) => {
   try {
     const apCode = String(req.query.apCode ?? '').trim();
     const slotRaw = String(req.query.slot ?? '').trim();
@@ -2030,7 +2040,7 @@ app.post('/api/splitters/rotas-por-pppoe', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/connections/batch', async (req, res) => {
+app.post('/api/massiva/connections/batch', requireMassivaAccess, async (req, res) => {
   try {
     if (!Array.isArray(req.body?.routes)) {
       return res
@@ -2131,7 +2141,7 @@ app.post('/api/massiva/connections/batch', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/connections/batch-summary', async (req, res) => {
+app.post('/api/massiva/connections/batch-summary', requireMassivaAccess, async (req, res) => {
   try {
     if (!Array.isArray(req.body?.routes)) {
       return res
@@ -2416,10 +2426,8 @@ app.post('/api/massiva/splitter-guard/release', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/history/open', async (req, res) => {
+app.post('/api/massiva/history/open', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -2516,10 +2524,8 @@ app.post('/api/internal/massiva/history/open', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/history/close', async (req, res) => {
+app.post('/api/massiva/history/close', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -2555,10 +2561,8 @@ app.post('/api/massiva/history/close', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/history/cancel', async (req, res) => {
+app.post('/api/massiva/history/cancel', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -2591,10 +2595,8 @@ app.post('/api/massiva/history/cancel', async (req, res) => {
 // Manutenção pós-encerramento: reclassifica um protocolo JÁ ENCERRADO (sem tocar na
 // Voalle e sem alterar closed_at/close_description/closed_by). Qualquer atendente pode usar;
 // só guarda o último editor (classification_updated_by/at) — sem histórico completo.
-app.post('/api/massiva/history/update-classification', async (req, res) => {
+app.post('/api/massiva/history/update-classification', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -2643,7 +2645,7 @@ app.post('/api/massiva/history/update-classification', async (req, res) => {
 
 // Grava (na abertura) a lista de clientes afetados — cópia nossa da mesma lista enviada
 // ao gateway, para viabilizar a verificação de sinal mesmo depois que o gateway apagar a dele.
-app.post('/api/massiva/history/affected-clients', async (req, res) => {
+app.post('/api/massiva/history/affected-clients', requireMassivaAccess, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
@@ -2673,7 +2675,7 @@ app.post('/api/massiva/history/affected-clients', async (req, res) => {
 // Só roda quando o atendente clica — nada dispara isso sozinho. Cruza a lista de
 // clientes afetados (gravada na abertura) com o monitoramento de ONU (onuPool),
 // e persiste o resultado (única fonte do painel de parede — ver getRecentAffectedVerificationsWithProblems).
-app.post('/api/massiva/history/verify-affected-clients', async (req, res) => {
+app.post('/api/massiva/history/verify-affected-clients', requireMassivaAccess, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
@@ -2972,7 +2974,7 @@ app.post('/api/massivas/hsm', async (req, res) => {
 
 // Painel de parede: massivas encerradas já verificadas (sob demanda) e que ainda têm
 // clientes sem sinal. Só lê resultado já persistido — não dispara verificação nova.
-app.get('/api/massiva/history/affected-verifications', async (req, res) => {
+app.get('/api/massiva/history/affected-verifications', requireMassivaAccess, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({ success: true, data: [] });
@@ -3012,10 +3014,8 @@ app.get('/api/autoisp/token', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/history/update-expected-close', async (req, res) => {
+app.post('/api/massiva/history/update-expected-close', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -3185,10 +3185,8 @@ app.post('/api/massiva/finalize', async (req, res) => {
   }
 });
 
-app.post('/api/massiva/history/mark-closed-by-protocols', async (req, res) => {
+app.post('/api/massiva/history/mark-closed-by-protocols', requireMassivaAccess, async (req, res) => {
   try {
-    await requireSplittersPermission(req, 'canViewMassiva', 'Voce nao tem permissao para operar massivas.');
-
     if (!massivaHistoryStore.configured) {
       return res.status(503).json({
         success: false,
@@ -3219,7 +3217,7 @@ app.post('/api/massiva/history/mark-closed-by-protocols', async (req, res) => {
 /**
  * Total do período sem repetir afetados por splitter (uma soma por massiva distinta).
  */
-app.post('/api/massiva/history/period-rollup', async (req, res) => {
+app.post('/api/massiva/history/period-rollup', requireActiveSession, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({
@@ -3277,7 +3275,7 @@ app.post('/api/massiva/history/period-rollup', async (req, res) => {
 /**
  * Massivas do período com splitters vinculados (payload leve) — ex.: curva de envelhecimento.
  */
-app.post('/api/massiva/history/period-links', async (req, res) => {
+app.post('/api/massiva/history/period-links', requireActiveSession, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({ success: true, data: [] });
@@ -3314,7 +3312,7 @@ app.post('/api/massiva/history/period-links', async (req, res) => {
 /**
  * Recorrência dia × turno: massivas distintas por data/hora de abertura (não por equipamento).
  */
-app.post('/api/massiva/history/day-shift-recurrence', async (req, res) => {
+app.post('/api/massiva/history/day-shift-recurrence', requireActiveSession, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({ success: true, data: [] });
@@ -3348,7 +3346,7 @@ app.post('/api/massiva/history/day-shift-recurrence', async (req, res) => {
   }
 });
 
-app.get('/api/massiva/history/splitter-stats', async (req, res) => {
+app.get('/api/massiva/history/splitter-stats', requireActiveSession, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({
@@ -3388,7 +3386,7 @@ app.get('/api/massiva/history/splitter-stats', async (req, res) => {
   }
 });
 
-app.get('/api/massiva/history/open-splitter-codes', async (_req, res) => {
+app.get('/api/massiva/history/open-splitter-codes', requireActiveSession, async (_req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({
@@ -3455,7 +3453,7 @@ async function querySplitterCodesByAccessPointCodes(accessPointCodes) {
  * Códigos de splitter para o filtro “com massiva aberta” (Elleven + vínculos locais + AP).
  * Query: protocols=1,2&apCodes=25903&ticketSplitterCodes=SPL-1
  */
-app.get('/api/massiva/history/open-filter-splitter-codes', async (req, res) => {
+app.get('/api/massiva/history/open-filter-splitter-codes', requireMassivaAccess, async (req, res) => {
   try {
     const protocols = parsePositiveIntCsvQueryParam(req.query.protocols);
     const apCodes = parseCsvQueryParam(req.query.apCodes);
@@ -3506,7 +3504,7 @@ app.get('/api/massiva/conferencia/status', async (req, res) => {
   }
 });
 
-app.get('/api/massiva/history/list', async (req, res) => {
+app.get('/api/massiva/history/list', requireActiveSession, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({
@@ -3546,7 +3544,7 @@ app.get('/api/massiva/history/list', async (req, res) => {
   }
 });
 
-app.get('/api/massiva/history/mttd-mttr-kpis', async (req, res) => {
+app.get('/api/massiva/history/mttd-mttr-kpis', requireMassivaAccess, async (req, res) => {
   try {
     if (!massivaHistoryStore.configured) {
       return res.json({ success: true, data: [] });

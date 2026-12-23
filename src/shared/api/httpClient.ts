@@ -1,7 +1,7 @@
 import { useSessionStore } from '@/features/session/store/sessionStore'
 import { env } from '@/shared/config/env'
 import { ApiError, NetworkError } from '@/shared/api/apiError'
-import { getOidcAccessToken } from '@/app/auth/oidcAccessToken'
+import { resolveSessionBearer } from '@/shared/api/sessionBearer'
 import { logApiCall } from '@/shared/lib/callLogger'
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
@@ -17,7 +17,7 @@ export type HttpRequestParams = {
 
 export type HttpClientConfig = {
   baseUrl: string
-  getToken: () => string | null
+  getToken: () => string | null | Promise<string | null>
   onUnauthorized?: () => void
   defaultTimeoutMs?: number
 }
@@ -107,7 +107,8 @@ export function createHttpClient(config: HttpClientConfig) {
       }
     }
 
-    const token = config.getToken()
+    const pendingToken = config.getToken()
+    const token = pendingToken instanceof Promise ? await pendingToken : pendingToken
     const headers = new Headers(headerInit)
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
@@ -198,11 +199,7 @@ export function createHttpClient(config: HttpClientConfig) {
 export function createBffClient() {
   return createHttpClient({
     baseUrl: env.bffBaseUrl,
-    getToken: () => {
-      const oidc = getOidcAccessToken()
-      if (typeof oidc === 'string' && oidc.trim() !== '') return oidc
-      return useSessionStore.getState().sessionToken
-    },
+    getToken: resolveSessionBearer,
     onUnauthorized: () => useSessionStore.getState().setAuthStatus('invalid-session'),
     defaultTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
   })
