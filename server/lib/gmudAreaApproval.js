@@ -101,6 +101,17 @@ export function buildGmudUrl(baseUrl, protocol) {
   return `${base}/gmud/${protocol}`;
 }
 
+/**
+ * Link da GMUD pelo Hub Apps (HUB_ONLY ligado: o Splitters não abre fora do Hub). O Hub abre o app
+ * embutido já na tela da GMUD: <hub>/app/<id do app>?destino=/gmud/<protocolo>.
+ */
+export function buildGmudHubUrl(hubUrl, appId, protocol) {
+  const hub = String(hubUrl ?? '').trim().replace(/\/+$/, '');
+  const id = String(appId ?? '').trim();
+  if (hub === '' || id === '') return null;
+  return `${hub}/app/${encodeURIComponent(id)}?destino=${encodeURIComponent(`/gmud/${protocol}`)}`;
+}
+
 const normalizeEmail = (value) => String(value ?? '').trim().toLowerCase();
 
 /**
