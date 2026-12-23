@@ -15,6 +15,8 @@ import type {
 import { useMassivaOpenDraftStore } from '@/features/massiva/store/massivaOpenDraftStore'
 import { MassivaOpenDraftFields } from '@/features/massiva/ui/MassivaOpenDraftFields'
 import { MassivaClientConflictsAlert } from '@/features/massiva/ui/MassivaClientConflictsAlert'
+import { MassivaSplitterConflictsAlert } from '@/features/massiva/ui/MassivaSplitterConflictsAlert'
+import { useMassivaSplitterConflicts } from '@/features/massiva/hooks/useMassivaSplitterConflicts'
 import { useMassivaClientConflicts } from '@/features/massiva/hooks/useMassivaClientConflicts'
 import { isGoogleIdentityConfigured } from '@/shared/config/env'
 import { formatQueryError } from '@/shared/lib/formatQueryError'
@@ -30,6 +32,10 @@ type StepAberturaProps = {
   hideNetworkFields?: boolean
   sistemaOptions?: readonly string[]
   sistemaTipo?: 'interno' | 'externo'
+  /** Abertura em andamento. */
+  opening?: boolean
+  /** Protocolos abertos nesta tela na última abertura. */
+  justOpenedProtocols?: readonly number[]
 }
 
 function Notice({
@@ -65,6 +71,8 @@ export function StepAbertura({
   hideNetworkFields,
   sistemaOptions,
   sistemaTipo,
+  opening = false,
+  justOpenedProtocols,
 }: StepAberturaProps) {
   const assignmentDescription = useMassivaOpenDraftStore((s) => s.assignmentDescription)
   const descriptionAutoSync = useMassivaOpenDraftStore((s) => s.descriptionAutoSync)
@@ -101,6 +109,13 @@ export function StepAbertura({
   const includeConflictingClients = useMassivaOpenDraftStore((s) => s.includeConflictingClients)
   const setIncludeConflictingClients = useMassivaOpenDraftStore((s) => s.setIncludeConflictingClients)
   const { conflicts: clientConflicts } = useMassivaClientConflicts(fullConnections, hideNetworkFields !== true)
+  // Trava por splitter: avisa antes do clique que a abertura será recusada.
+  // A massiva que está sendo (ou acabou de ser) aberta nesta tela não conta como conflito dela mesma.
+  const { conflicts: splitterConflicts, labelByCode: splitterLabelByCode } = useMassivaSplitterConflicts(
+    preparedBasis?.topology.routes,
+    hideNetworkFields !== true,
+    { opening, ignoreProtocols: justOpenedProtocols },
+  )
 
   // Assinatura da seleção (AP/slot/porta/splitters). Quando muda de fato, reseta os
   // campos da abertura (relato, quem identificou, protocolo de infra) para o padrão —
@@ -283,7 +298,12 @@ export function StepAbertura({
       ) : null}
 
       {hideNetworkFields !== true ? (
+        <MassivaSplitterConflictsAlert conflicts={splitterConflicts} labelByCode={splitterLabelByCode} />
+      ) : null}
+
+      {hideNetworkFields !== true ? (
         <MassivaClientConflictsAlert
+          openingBlocked={splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0}
           conflicts={clientConflicts}
           includeAnyway={includeConflictingClients}
           onIncludeAnywayChange={setIncludeConflictingClients}

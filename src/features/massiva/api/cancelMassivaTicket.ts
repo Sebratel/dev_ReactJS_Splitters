@@ -12,6 +12,10 @@ type CancelMassivaInput = {
   /** Protocolo de infra aberto junto com a massiva: é cancelado também (o backend o localiza sozinho; no fluxo pelo navegador usa este id). */
   infraProtocol?: number | null
   infraAssignmentId?: number | null
+  /** Outras massivas abertas na mesma infra (só usado no fluxo pelo navegador): havendo alguma, a infra fica aberta. */
+  infraOtherOpenProtocols?: readonly number[]
+  /** O histórico local não carregou: não se sabe se há infra ligada (só usado no fluxo pelo navegador). */
+  infraLinkUnknown?: boolean
 }
 
 export type CancelMassivaResult = {
@@ -31,6 +35,22 @@ export type CancelMassivaResult = {
 export function buildInfraCancelWarning(infraProtocol: number | null | undefined, reason?: string): string {
   const which = infraProtocol ? ` ${infraProtocol}` : ''
   return `A massiva foi cancelada, mas o protocolo de infra${which} não foi cancelado automaticamente${reason ? ` (${reason})` : ''}. Cancele-o manualmente.`
+}
+
+/** Texto quando não deu para conferir a infra: não manda cancelar, porque outra massiva pode depender dela. */
+export function buildInfraUnverifiedWarning(infraProtocol: number | null | undefined): string {
+  return infraProtocol
+    ? `A massiva foi cancelada, mas não foi possível conferir se o protocolo de infra ${infraProtocol} ainda atende outras massivas, então ele não foi cancelado. Confira antes de cancelá-lo.`
+    : 'A massiva foi cancelada, mas não foi possível conferir se há protocolo de infra ligado a ela. Confira no Elleven.'
+}
+
+/** Texto quando a infra ficou aberta de propósito, por ainda atender outras massivas. */
+export function buildInfraKeptOpenNotice(
+  infraProtocol: number | null | undefined,
+  openMassivas: readonly number[],
+): string {
+  const which = infraProtocol ? ` ${infraProtocol}` : ''
+  return `A massiva foi cancelada. O protocolo de infra${which} continua aberto porque ainda atende outra(s) massiva(s) aberta(s): ${openMassivas.join(', ')}.`
 }
 
 function joinWarnings(...parts: Array<string | undefined>): string | undefined {
@@ -67,7 +87,12 @@ export async function cancelMassivaTicket(input: CancelMassivaInput): Promise<Ca
     const infra = onServer.infraCancel
     const warning = joinWarnings(
       onServer.localHistoryWarning,
-      infra && !infra.ok ? buildInfraCancelWarning(infra.protocol, infra.reason) : undefined,
+      infra && !infra.ok
+        ? infra.unverified
+          ? buildInfraUnverifiedWarning(infra.protocol)
+          : buildInfraCancelWarning(infra.protocol, infra.reason)
+        : undefined,
+      infra?.keptOpen ? buildInfraKeptOpenNotice(infra.protocol, infra.openMassivas ?? []) : undefined,
       onServer.linkedMassivaCancel && onServer.linkedMassivaCancel.failed.length > 0
         ? `Cancelado, mas ${onServer.linkedMassivaCancel.failed.length} massiva(s) ligada(s) a este protocolo não foram canceladas automaticamente. Cancele-as manualmente.`
         : undefined,
@@ -75,7 +100,7 @@ export async function cancelMassivaTicket(input: CancelMassivaInput): Promise<Ca
     return {
       ok: true,
       ...(warning !== undefined ? { localHistoryWarning: warning } : {}),
-      ...(infra?.ok ? { infraCancelledProtocol: infra.protocol } : {}),
+      ...(infra?.ok && !infra.keptOpen ? { infraCancelledProtocol: infra.protocol } : {}),
     }
   }
 
@@ -114,7 +139,12 @@ export async function cancelMassivaTicket(input: CancelMassivaInput): Promise<Ca
   // Protocolo de infra aberto junto: cancela também. A massiva já foi cancelada; falha aqui vira aviso.
   let infraWarning: string | undefined
   let infraCancelledProtocol: number | null | undefined
-  if (input.infraAssignmentId != null && input.infraAssignmentId > 0) {
+  const infraOthers = input.infraOtherOpenProtocols ?? []
+  if (input.infraLinkUnknown === true) {
+    infraWarning = buildInfraUnverifiedWarning(null)
+  } else if (input.infraAssignmentId != null && input.infraAssignmentId > 0 && infraOthers.length > 0) {
+    infraWarning = buildInfraKeptOpenNotice(input.infraProtocol, infraOthers)
+  } else if (input.infraAssignmentId != null && input.infraAssignmentId > 0) {
     try {
       await bffClient.request({
         path: closePath,

@@ -76,6 +76,51 @@ export async function reserveMassivaSplitters(
   return parsed.data?.token ?? null
 }
 
+/** O que impediria a abertura agora: massivas abertas nos mesmos splitters e GMUDs em execução no site. */
+export type MassivaSplitterConflicts = {
+  massivas: Array<{ protocol: number; title: string; splitterCodes: string[] }>
+  gmuds: Array<{ protocol: number; title: string; popSite: string }>
+  canOverride: boolean
+}
+
+export const EMPTY_MASSIVA_SPLITTER_CONFLICTS: MassivaSplitterConflicts = {
+  massivas: [],
+  gmuds: [],
+  canOverride: false,
+}
+
+/** Prévia da trava (somente leitura, não reserva): permite avisar antes do clique em "Abrir massiva". */
+export async function checkMassivaSplitters(
+  splitterCodes: readonly string[],
+  labels: readonly string[],
+  signal?: AbortSignal,
+): Promise<MassivaSplitterConflicts> {
+  if (splitterCodes.length === 0) return EMPTY_MASSIVA_SPLITTER_CONFLICTS
+  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/splitter-guard/check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ splitterCodes, splitterLabels: labels }),
+    signal,
+  })
+  const parsed = (await response.json().catch(() => null)) as {
+    success?: boolean
+    message?: string
+    data?: {
+      conflicts?: MassivaSplitterConflicts['massivas']
+      gmudConflicts?: MassivaSplitterConflicts['gmuds']
+      canOverride?: boolean
+    }
+  } | null
+  if (!response.ok || !parsed?.success || !parsed.data) {
+    throw new MassivaSplitterCheckError(parsed?.message)
+  }
+  return {
+    massivas: parsed.data.conflicts ?? [],
+    gmuds: parsed.data.gmudConflicts ?? [],
+    canOverride: parsed.data.canOverride === true,
+  }
+}
+
 /** Libera a reserva (melhor esforço: a reserva expira sozinha em alguns minutos). */
 export async function releaseMassivaSplitters(token: string | null): Promise<void> {
   if (token == null || token === '') return

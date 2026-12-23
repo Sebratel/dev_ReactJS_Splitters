@@ -14,8 +14,19 @@ type FinalizeMassivaInput = {
   cnl?: string | null
 }
 
-/** Cancelar a massiva também cancela o protocolo de infra aberto junto (quando existe). */
-export type InfraCancelResult = { protocol: number | null; ok: boolean; reason?: string }
+/**
+ * Cancelar a massiva também cancela o protocolo de infra aberto junto (quando existe). `keptOpen`: a infra ficou
+ * aberta de propósito, porque ainda atende as massivas em `openMassivas`.
+ */
+export type InfraCancelResult = {
+  protocol: number | null
+  ok: boolean
+  reason?: string
+  /** Falha em que não deu para saber se outras massivas ainda dependem da infra. */
+  unverified?: boolean
+  keptOpen?: boolean
+  openMassivas?: number[]
+}
 
 /** Cancelar a INFRA também cancela as massivas abertas ligadas a ela (cancelamento reverso). */
 export type LinkedMassivaCancelResult = { cancelled: Array<number | null>; failed: Array<{ protocol: number | null; reason?: string }> }

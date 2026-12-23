@@ -15,6 +15,7 @@ test('infra que não cancelou fica registrada para nova tentativa (massiva -> in
     { protocol: 10, description: 'erro de abertura' },
     {
       getLink: async () => ({ infraProtocol: 20, infraAssignmentId: 200 }),
+      getOpenMassivas: async () => [],
       finalize: async () => ({ ok: false, reason: 'gateway fora' }),
       recordPending: async (e) => pend.push(e),
     },
@@ -55,6 +56,7 @@ test('retryPendingCascades resolve o que funciona e conta tentativa do que falha
         { id: 2, kind: PENDING_KIND_INFRA, targetProtocol: 21, targetAssignmentId: 211, description: 'd' },
         { id: 3, kind: PENDING_KIND_INFRA, targetProtocol: 31, targetAssignmentId: 311, description: 'd' },
       ],
+      getOpenMassivas: async () => [],
       finalize: async ({ assignmentId }) => (assignmentId === 311 ? { ok: false, reason: 'ainda fora' } : { ok: true }),
       cleanup: async () => {},
       registerCancel: async (x) => cancelled.push(x.protocol),
@@ -62,7 +64,7 @@ test('retryPendingCascades resolve o que funciona e conta tentativa do que falha
       fail: async (x) => failed.push(x),
     },
   );
-  assert.deepEqual(out, { tried: 3, resolved: 2, failed: 1 });
+  assert.deepEqual(out, { tried: 3, resolved: 2, failed: 1, discarded: 0 });
   assert.deepEqual(resolved, [1, 2]);
   assert.deepEqual(cancelled, [11]); // só massiva grava histórico local
   assert.equal(failed[0].id, 3);
@@ -126,16 +128,32 @@ test('conferência em simulação não grava nem cascateia', async () => {
   assert.equal(touched, false);
 });
 
-test('encerrar também cascateia: massiva -> infra e infra -> massivas, com texto e modo corretos', async () => {
+test('retryPendingCascades baixa sem tocar no Elleven: infra de modo encerrar e infra que ainda atende massiva aberta', async () => {
+  const resolved = [];
   const sent = [];
-  const infra = await cancelLinkedInfraProtocol(
-    { protocol: 10, description: 'fim do evento', mode: 'encerrar' },
-    { getLink: async () => ({ infraProtocol: 20, infraAssignmentId: 200 }), finalize: async (x) => { sent.push(x); return { ok: true }; } },
+  const out = await retryPendingCascades(
+    {},
+    {
+      listPending: async () => [
+        { id: 1, kind: PENDING_KIND_INFRA, mode: 'encerrar', targetAssignmentId: 100, description: 'd' },
+        { id: 2, kind: PENDING_KIND_INFRA, mode: 'cancelar', targetAssignmentId: 200, description: 'd' },
+        { id: 3, kind: PENDING_KIND_INFRA, mode: 'cancelar', originProtocol: 30, targetAssignmentId: 300, description: 'd' },
+        { id: 4, kind: PENDING_KIND_MASSIVA, mode: 'encerrar', targetProtocol: 40, targetAssignmentId: 400, description: 'd' },
+      ],
+      getOpenMassivas: async (id) => (id === 200 ? [{ protocol: 77 }] : [{ protocol: 30 }]), // 30 = a própria origem, que não conta
+      finalize: async ({ assignmentId }) => { sent.push(assignmentId); return { ok: true }; },
+      registerCancel: async () => {},
+      resolve: async ({ id }) => resolved.push(id),
+      fail: async () => { throw new Error('não devia falhar'); },
+    },
   );
-  assert.equal(infra.ok, true);
-  assert.equal(sent[0].mode, 'encerrar');
-  assert.match(sent[0].description, /^Encerrado junto com a massiva 10/);
+  assert.deepEqual(out, { tried: 4, resolved: 2, failed: 0, discarded: 2 });
+  assert.deepEqual(sent, [300, 400]);
+  assert.deepEqual(resolved, [1, 2, 3, 4]);
+});
 
+test('encerrar a infra encerra as massivas ligadas, com texto e modo corretos', async () => {
+  const sent = [];
   const regs = [];
   const out = await cancelLinkedMassivaProtocols(
     { infraAssignmentId: 5, infraProtocol: 50, description: 'fim', closedBy: 'a', closedAt: 'b', mode: 'encerrar' },
@@ -146,7 +164,7 @@ test('encerrar também cascateia: massiva -> infra e infra -> massivas, com text
     },
   );
   assert.deepEqual(out.cancelled, [11]);
-  assert.equal(sent[1].mode, 'encerrar');
-  assert.match(sent[1].description, /^Encerrado junto com a infra 50/);
+  assert.equal(sent[0].mode, 'encerrar');
+  assert.match(sent[0].description, /^Encerrado junto com a infra 50/);
   assert.equal(regs[0].mode, 'encerrar');
 });

@@ -11,10 +11,13 @@ type Props = {
   includeAnyway: boolean
   onIncludeAnywayChange: (value: boolean) => void
   disabled?: boolean
+  /** A trava por splitter vai recusar a abertura: não dizer que dá para abrir. */
+  openingBlocked?: boolean
 }
 
 /**
- * Aviso de que parte da seleção já faz parte de OUTRO evento aberto. Não bloqueia a abertura:
+ * Aviso de que parte da seleção já faz parte de OUTRO evento aberto. Trata só de CLIENTES e não bloqueia a
+ * abertura (quem bloqueia é a trava por splitter, avisada em MassivaSplitterConflictsAlert):
  * por padrão esses clientes ficam de fora (não duplicam); a lista mostra quem são e de qual
  * evento, com a previsão de encerramento dele.
  */
@@ -23,6 +26,7 @@ export function MassivaClientConflictsAlert({
   includeAnyway,
   onIncludeAnywayChange,
   disabled = false,
+  openingBlocked = false,
 }: Props) {
   const [expanded, setExpanded] = useState(false)
   const total = conflicts.contractIds.length
@@ -44,7 +48,7 @@ export function MassivaClientConflictsAlert({
           <p className="mt-1 text-sm leading-relaxed opacity-90">
             {includeAnyway
               ? 'Eles serão incluídos também nesta massiva (pode duplicar o aviso ao cliente).'
-              : 'Eles não vão junto nesta massiva: já estão sinalizados no outro evento. Você pode abrir normalmente.'}
+              : `Eles não vão junto nesta massiva: já estão sinalizados no outro evento.${openingBlocked ? '' : ' Isso não impede a abertura.'}`}
           </p>
 
           <button
@@ -94,8 +98,11 @@ export function MassivaClientConflictsAlert({
               onChange={(e) => onIncludeAnywayChange(e.target.checked)}
             />
             <span>
-              Incluir mesmo assim.{' '}
-              <span className="opacity-80">Use só se o outro evento já acabou ou foi esquecido aberto.</span>
+              Incluir estes clientes mesmo assim.{' '}
+              <span className="opacity-80">
+                Use só se o outro evento já acabou ou foi esquecido aberto. Vale apenas para a lista de clientes: não
+                libera splitter que já tem massiva aberta.
+              </span>
             </span>
           </label>
         </div>

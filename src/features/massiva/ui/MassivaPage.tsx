@@ -461,6 +461,8 @@ export function MassivaPage({ canOpenMassiva = true }: MassivaPageProps) {
         onRetryPersonId={refetchPersonId}
         solicitationTypeLabel={isSistema ? undefined : selectedSubject?.label}
         hideNetworkFields={isSistema}
+        opening={openMutation.isPending}
+        justOpenedProtocols={openMutation.data?.results.flatMap((r) => (r.protocol != null ? [r.protocol] : []))}
         sistemaOptions={
           selectedSubjectId === 'sistemas-internos'
             ? GMUD_SISTEMAS_INTERNOS_OPTIONS
