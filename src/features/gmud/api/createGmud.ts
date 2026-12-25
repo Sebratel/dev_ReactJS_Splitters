@@ -7,6 +7,11 @@ import type {
   GmudRedeExternaImpactoData,
 } from '@/features/gmud/model/gmudForm'
 
+/** POP/Site é só da Rede Externa: ao trocar de categoria o formulário o mantém, mas ele não deve ser gravado. */
+export function corpoGmud<T extends { categoria: string; popSite: string }>(form: T): T {
+  return form.categoria === 'rede_externa' || form.popSite === '' ? form : { ...form, popSite: '' }
+}
+
 export type CreateGmudResult = { id: number | null; voalleProtocol: number | null; camposAlterados?: string[] }
 
 /**
@@ -26,7 +31,7 @@ export async function createGmud(
   const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/gmud/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(form),
+    body: JSON.stringify(corpoGmud(form)),
   })
   const result = await response.json().catch(() => null)
   if (!response.ok || !result?.success) {
