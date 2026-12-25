@@ -301,12 +301,15 @@ function CamposComuns({
 // Seção: Janela de mudança (comum a todas as categorias)
 // ---------------------------------------------------------------------------
 function JanelaDeMudanca({
-  form, set,
+  form, set, dataInicioOriginal,
 }: {
   form: GmudFormState
   set: <K extends keyof GmudFormState>(key: K, value: GmudFormState[K]) => void
+  /** Edição: enquanto a data de início não for mexida, a data mínima da Programada não vale. */
+  dataInicioOriginal?: string
 }) {
-  const minInicio = form.tipo === 'Programada' ? minDataProgramada() : undefined
+  const dataIntocada = dataInicioOriginal !== undefined && form.dataInicio === dataInicioOriginal
+  const minInicio = form.tipo === 'Programada' && !dataIntocada ? minDataProgramada() : undefined
   return (
     <Section title="Janela de mudança">
       <GmudJanelaField
@@ -829,6 +832,8 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
   const [rascunhoRecuperadoEm, setRascunhoRecuperadoEm] = useState<string | null>(rascunhoInicial?.savedAt ?? null)
   // Na edição não há rascunho: marcar como "enviado" desliga o salvamento automático.
   const enviadoRef = useRef(Boolean(edicao))
+  // Edição: a data de início gravada. Sem mexer nela, a regra de data mínima da Programada não vale.
+  const dataInicioOriginal = edicao?.inicial.form.dataInicio
   const [form, setForm] = useState<GmudFormState>(() =>
     edicao?.inicial.form ?? rascunhoInicial?.form ?? emptyGmudForm(profile?.email ?? '', profile?.displayName ?? ''),
   )
@@ -1023,6 +1028,7 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
       form,
       form.categoria === 'sistemas_internos' ? siData : null,
       form.categoria === 'sistemas_externos' ? seData : null,
+      { dataInicioOriginal },
     )
     if (miss.length > 0) {
       const idx = primeiraEtapaPendente(passos, pendenciasDetalhe)
@@ -1054,6 +1060,7 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
     form,
     form.categoria === 'sistemas_internos' ? siData : null,
     form.categoria === 'sistemas_externos' ? seData : null,
+    { dataInicioOriginal },
   )
   const passos = wizardSteps(form.categoria)
   const ultimaEtapa = passos.length - 1
@@ -1236,6 +1243,7 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
       </div>
 
       <form
+        noValidate
         className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]"
         onSubmit={(e) => {
           e.preventDefault()
@@ -1296,7 +1304,7 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
         )}
 
         {/* Janela de mudança — comum a todas */}
-        <JanelaDeMudanca form={form} set={set} />
+        <JanelaDeMudanca form={form} set={set} dataInicioOriginal={dataInicioOriginal} />
 
         {/* Investimento — comum a todas as categorias */}
         <Investimento value={form.valorInvestido} onChange={(v) => set('valorInvestido', v)} />
