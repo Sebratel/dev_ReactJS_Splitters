@@ -1,5 +1,9 @@
 import { env } from '@/shared/config/env'
 import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import {
+  requestMassivaSplittersService,
+  usesMassivaSplittersService,
+} from '@/features/massiva/api/massivaSplittersService'
 
 type FinalizeMassivaInput = {
   mode: 'encerrar' | 'cancelar'
@@ -31,6 +35,13 @@ export type InfraCancelResult = {
 /** Cancelar a INFRA também cancela as massivas abertas ligadas a ela (cancelamento reverso). */
 export type LinkedMassivaCancelResult = { cancelled: Array<number | null>; failed: Array<{ protocol: number | null; reason?: string }> }
 
+type FinalizeResponse = {
+  success?: boolean
+  code?: string
+  message?: string
+  data?: { localHistoryWarning?: string; infraCancel?: InfraCancelResult; linkedMassivaCancel?: LinkedMassivaCancelResult }
+}
+
 export type FinalizeMassivaOnServerResult =
   /** O backend encerrou/cancelou de ponta a ponta (Elleven, afetados e histórico local). */
   | {
@@ -43,7 +54,8 @@ export type FinalizeMassivaOnServerResult =
   | { handled: false }
 
 /**
- * Encerra ou cancela a massiva pelo backend (POST /api/massiva/finalize). O backend faz os 3 passos
+ * Com o splitters-service ligado, é ele quem finaliza (Elleven e MariaDB, ou nenhum dos dois).
+ * Sem ele: encerra ou cancela a massiva pelo backend (POST /api/massiva/finalize). O backend faz os 3 passos
  * (Elleven, limpeza dos afetados, histórico local) numa só requisição, então fechar a aba no meio não
  * deixa mais o Elleven encerrado com o histórico local "aberta".
  *
@@ -53,6 +65,12 @@ export type FinalizeMassivaOnServerResult =
 export async function finalizeMassivaOnServer(
   input: FinalizeMassivaInput,
 ): Promise<FinalizeMassivaOnServerResult> {
+  if (usesMassivaSplittersService()) {
+    return handledResult(
+      await requestMassivaSplittersService<FinalizeResponse>({ path: '/finalizar', method: 'POST', body: input }),
+    )
+  }
+
   const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/finalize`, {
     method: 'POST',
     headers: {
@@ -62,12 +80,7 @@ export async function finalizeMassivaOnServer(
     body: JSON.stringify(input),
   })
 
-  const parsed = (await response.json().catch(() => null)) as {
-    success?: boolean
-    code?: string
-    message?: string
-    data?: { localHistoryWarning?: string; infraCancel?: InfraCancelResult; linkedMassivaCancel?: LinkedMassivaCancelResult }
-  } | null
+  const parsed = (await response.json().catch(() => null)) as FinalizeResponse | null
 
   if (response.status === 503 && parsed?.code === 'gateway_not_configured') {
     return { handled: false }
@@ -75,6 +88,10 @@ export async function finalizeMassivaOnServer(
   if (!response.ok || !parsed?.success) {
     throw new Error(parsed?.message ?? `Erro ao finalizar a massiva: ${response.status}`)
   }
+  return handledResult(parsed)
+}
+
+function handledResult(parsed: FinalizeResponse): FinalizeMassivaOnServerResult {
   return {
     handled: true,
     localHistoryWarning: parsed.data?.localHistoryWarning,

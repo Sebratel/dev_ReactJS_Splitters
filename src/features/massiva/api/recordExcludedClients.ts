@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type ExcludedClientInput = {
   contractId: number
@@ -33,7 +32,7 @@ export async function recordExcludedClients(input: {
 }): Promise<void> {
   if (input.clients.length === 0) return
   try {
-    const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/clientes-excluidos`, {
+    const response = await fetchSplittersApi('/api/massiva/clientes-excluidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),

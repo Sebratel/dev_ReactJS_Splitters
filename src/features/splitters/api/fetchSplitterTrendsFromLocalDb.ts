@@ -1,6 +1,5 @@
 import type { SplitterTrend } from '@/features/splitters/model/splitterTrend'
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 type SplitterTrendApiRow = {
   splitterCode?: unknown
@@ -34,8 +33,8 @@ export async function fetchSplitterTrendsFromLocalDb(
     codes: clean.join(','),
   })
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/splitters/trends?${params}`,
+  const response = await fetchSplittersApi(
+    `/api/splitters/trends?${params}`,
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar tendências de splitters no BFF Local: ${response.status}`)

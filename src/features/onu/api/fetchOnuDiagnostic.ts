@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { OnuDiagnostic } from '@/features/onu/model/onuDiagnostic'
 
 function toNum(value: unknown): number | null {
@@ -58,8 +57,8 @@ export function parseOnuDiagnostic(raw: Record<string, unknown>): OnuDiagnostic 
 export async function fetchOnuDiagnostic(
   username: string,
 ): Promise<OnuDiagnostic | null> {
-  const url = `${env.localBffUrl}/api/onu-diagnostics/by-username/${encodeURIComponent(username)}`
-  const response = await fetchWithSessionAuth(url)
+  const url = `/api/onu-diagnostics/by-username/${encodeURIComponent(username)}`
+  const response = await fetchSplittersApi(url)
 
   if (response.status === 404 || response.status === 503) return null
   if (!response.ok) {
@@ -87,8 +86,8 @@ export async function fetchOnuDiagnosticsBatch(
   const map = new Map<string, OnuDiagnostic>()
   if (list.length === 0) return map
 
-  const url = `${env.localBffUrl}/api/onu-diagnostics/batch`
-  const response = await fetchWithSessionAuth(url, {
+  const url = '/api/onu-diagnostics/batch'
+  const response = await fetchSplittersApi(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ usernames: list }),

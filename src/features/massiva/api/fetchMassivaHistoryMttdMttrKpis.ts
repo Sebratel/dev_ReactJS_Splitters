@@ -1,5 +1,4 @@
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
-import { env } from '@/shared/config/env'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type MttdMttrMonthlyKpi = {
   /** Mês no formato YYYY-MM (ex.: '2025-06'). */
@@ -26,8 +25,8 @@ export async function fetchMassivaHistoryMttdMttrKpis(
   months: number,
 ): Promise<MttdMttrMonthlyKpi[]> {
   const params = new URLSearchParams({ months: String(months) })
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/mttd-mttr-kpis?${params.toString()}`,
+  const response = await fetchSplittersApi(
+    `/api/massiva/history/mttd-mttr-kpis?${params.toString()}`,
   )
 
   if (!response.ok) {

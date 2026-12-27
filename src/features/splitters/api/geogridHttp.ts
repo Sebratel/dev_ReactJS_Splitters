@@ -1,15 +1,10 @@
-import { env } from '@/shared/config/env'
-import { logApiCall } from '@/shared/lib/callLogger'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 const GEOGRID_FETCH_TIMEOUT_MS = 10_000
 
 type GeogridGetJsonOptions = {
   signal?: AbortSignal
   timeoutMs?: number
-}
-
-function normalizeBaseUrl(base: string): string {
-  return base.replace(/\/+$/, '')
 }
 
 /**
@@ -21,7 +16,6 @@ export async function geogridGetJson(
   options?: AbortSignal | GeogridGetJsonOptions,
 ): Promise<unknown> {
   const rel = path.startsWith('/') ? path : `/${path}`
-  const url = `${normalizeBaseUrl(env.localBffUrl)}/api/geogrid${rel}`
 
   const signal =
     options instanceof AbortSignal || options === undefined
@@ -41,40 +35,15 @@ export async function geogridGetJson(
     else signal.addEventListener('abort', onParentAbort, { once: true })
   }
 
-  const startedAt = Date.now()
   try {
-    const response = await fetch(url, {
-      method: 'GET',
+    const response = await fetchSplittersApi(`/api/geogrid${rel}`, {
       signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-      },
+      headers: { Accept: 'application/json' },
     })
-
-    logApiCall({
-      method: 'GET',
-      path: url,
-      status: response.status,
-      durationMs: Date.now() - startedAt,
-      client: env.localBffUrl,
-    })
-
     if (!response.ok) {
       throw new Error(`GeoGrid HTTP ${response.status}`)
     }
-
     return (await response.json()) as unknown
-  } catch (e) {
-    if (!(e instanceof Error) || !e.message.startsWith('GeoGrid HTTP')) {
-      logApiCall({
-        method: 'GET',
-        path: url,
-        durationMs: Date.now() - startedAt,
-        error: e instanceof Error ? e.message : String(e),
-        client: env.localBffUrl,
-      })
-    }
-    throw e
   } finally {
     window.clearTimeout(timeoutId)
     if (signal) signal.removeEventListener('abort', onParentAbort)

@@ -1,5 +1,4 @@
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
-import { env } from '@/shared/config/env'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type MassivaHistoryListRow = {
   id: number
@@ -90,8 +89,8 @@ export async function fetchMassivaHistoryListFromLocalDb(input: {
   if (input.endDate) params.set('endDate', input.endDate.toISOString())
   params.set('limit', String(input.limit ?? 3000))
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/list?${params.toString()}`,
+  const response = await fetchSplittersApi(
+    `/api/massiva/history/list?${params.toString()}`,
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar histórico local de massivas: ${response.status}`)

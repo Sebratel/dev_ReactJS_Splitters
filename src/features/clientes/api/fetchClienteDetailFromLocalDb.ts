@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { ClienteDetail } from '@/features/clientes/model/clienteDetail'
 import { pickIsCorporateFromRow } from '@/features/splitters/model/splitterCliente'
 import {
@@ -100,8 +99,8 @@ function mapLocalDbRowToClienteDetail(row: Record<string, unknown>): ClienteDeta
 export async function fetchClienteDetailFromLocalDb(
   authenticationId: number,
 ): Promise<ClienteDetail | null> {
-  const url = `${env.localBffUrl}/api/clientes/${authenticationId}`
-  const response = await fetchWithSessionAuth(url)
+  const url = `/api/clientes/${authenticationId}`
+  const response = await fetchSplittersApi(url)
 
   if (response.status === 404) {
     return null

@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   mapSplitterTypeText,
   type Splitter,
@@ -46,10 +45,10 @@ function toTipoLocal(value: unknown): Splitter['tipoLocal'] {
  * Retorna `null` se nao encontrado (404).
  */
 export async function fetchSplitterByCode(code: string): Promise<Splitter | null> {
-  const url = new URL(`${env.localBffUrl}/api/splitters-by-code`, window.location.origin)
+  const url = new URL('/api/splitters-by-code', window.location.origin)
   url.searchParams.set('code', code)
 
-  const response = await fetchWithSessionAuth(url)
+  const response = await fetchSplittersApi(`${url.pathname}${url.search}`)
 
   if (response.status === 404) {
     return null

@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 /** Splitter já ocupado por outra massiva aberta, ou reservado por outra abertura em andamento. */
 export class MassivaSplitterConflictError extends Error {
@@ -48,7 +47,7 @@ export async function reserveMassivaSplitters(
   if (splitterCodes.length === 0) return null
   let response: Response
   try {
-    response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/splitter-guard/reserve`, {
+    response = await fetchSplittersApi('/api/massiva/splitter-guard/reserve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -96,7 +95,7 @@ export async function checkMassivaSplitters(
   signal?: AbortSignal,
 ): Promise<MassivaSplitterConflicts> {
   if (splitterCodes.length === 0) return EMPTY_MASSIVA_SPLITTER_CONFLICTS
-  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/splitter-guard/check`, {
+  const response = await fetchSplittersApi('/api/massiva/splitter-guard/check', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ splitterCodes, splitterLabels: labels }),
@@ -125,7 +124,7 @@ export async function checkMassivaSplitters(
 export async function releaseMassivaSplitters(token: string | null): Promise<void> {
   if (token == null || token === '') return
   try {
-    await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/splitter-guard/release`, {
+    await fetchSplittersApi('/api/massiva/splitter-guard/release', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),

@@ -103,11 +103,11 @@ export type RegisterOpenedMassivaHistoryOptions = {
   keepalive?: boolean
 }
 
-export async function registerOpenedMassivaHistoryInLocalDb(
+function buildOpenedMassivaHistory(
   context: MassivaOpenFinalContext,
   result: MassivaOpenMutationSuccessPayload,
-  options: RegisterOpenedMassivaHistoryOptions,
-): Promise<void> {
+  complete: boolean,
+) {
   const nowBrazil = nowInBrazilIsoLike()
   const expectedCloseBrazil =
     formatInBrazilIsoLike(context.assignmentFinalDateLocal) ??
@@ -126,34 +126,44 @@ export async function registerOpenedMassivaHistoryInLocalDb(
     ).length,
   }))
 
+  return {
+    operatorEmail: context.operatorEmail,
+    title: context.plan.requests[0]?.assignmentTitle ?? '',
+    splitterEntries: flattenSplitterEntries(context),
+    results: historyResults,
+    affectedClients: mapeableTotal,
+    expectedCloseAt: expectedCloseBrazil,
+    eventIdentifiedAt: eventIdentifiedBrazil,
+    openedAt: nowBrazil,
+    autoClosedWithoutClients: result.autoClosedWithoutClients === true,
+    closeDescription: result.autoClosedWithoutClients === true
+      ? 'Encerrada automaticamente sem clientes mapeaveis.'
+      : '',
+    closedAt: result.autoClosedWithoutClients === true
+      ? nowBrazil
+      : null,
+    eventStartAt: context.assignmentBeginningDateLocal || null,
+    infraProtocol: result.infraProtocol ?? null,
+    infraAssignmentId: result.infraAssignmentId ?? null,
+    identifiedBy: context.eventIdentifiedBy ?? null,
+    complete,
+  }
+}
+
+export async function registerOpenedMassivaHistoryInLocalDb(
+  context: MassivaOpenFinalContext,
+  result: MassivaOpenMutationSuccessPayload,
+  options: RegisterOpenedMassivaHistoryOptions,
+): Promise<void> {
+  const history = buildOpenedMassivaHistory(context, result, options.complete)
+
   const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/history/open`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json;charset=UTF-8',
     },
-    body: JSON.stringify({
-      operatorEmail: context.operatorEmail,
-      title: context.plan.requests[0]?.assignmentTitle ?? '',
-      splitterEntries: flattenSplitterEntries(context),
-      results: historyResults,
-      affectedClients: mapeableTotal,
-      expectedCloseAt: expectedCloseBrazil,
-      eventIdentifiedAt: eventIdentifiedBrazil,
-      openedAt: nowBrazil,
-      autoClosedWithoutClients: result.autoClosedWithoutClients === true,
-      closeDescription: result.autoClosedWithoutClients === true
-        ? 'Encerrada automaticamente sem clientes mapeaveis.'
-        : '',
-      closedAt: result.autoClosedWithoutClients === true
-        ? nowBrazil
-        : null,
-      eventStartAt: context.assignmentBeginningDateLocal || null,
-      infraProtocol: result.infraProtocol ?? null,
-      infraAssignmentId: result.infraAssignmentId ?? null,
-      identifiedBy: context.eventIdentifiedBy ?? null,
-      complete: options.complete,
-    }),
+    body: JSON.stringify(history),
     signal: options.signal,
     keepalive: options.keepalive,
   })

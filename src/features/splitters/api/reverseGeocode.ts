@@ -1,4 +1,5 @@
 import { env } from '@/shared/config/env'
+import { fetchSplittersApi, usesSplittersService } from '@/shared/api/splittersApi'
 import {
   isGeocodedAddressEmpty,
   parseGeocodedAddressFromReverseJson,
@@ -82,6 +83,12 @@ async function fetchJsonWithTimeout(url: string): Promise<unknown> {
   }
 }
 
+async function fetchAddressFromService(lat: number, lng: number): Promise<unknown> {
+  const response = await fetchSplittersApi(`/api/geocode/reverso?lat=${lat}&lng=${lng}`)
+  if (!response.ok) throw new Error(`Geocoding falhou (HTTP ${response.status})`)
+  return ((await response.json()) as { data: unknown }).data
+}
+
 /**
  * Resolve endereço por lat/lng com cache por `splitterCode` (comportamento do `GeocodingService` Flutter).
  * Usa `VITE_REVERSE_GEOCODE_ENDPOINT` quando definido (evita CORS direto ao Nominatim no browser).
@@ -98,8 +105,9 @@ export async function resolveGeocodedAddressForSplitter(input: {
     return cached
   }
 
-  const url = buildReverseUrl(lat, lng)
-  const json = await fetchJsonWithTimeout(url)
+  const json = usesSplittersService()
+    ? await fetchAddressFromService(lat, lng)
+    : await fetchJsonWithTimeout(buildReverseUrl(lat, lng))
   const parsed = parseGeocodedAddressFromReverseJson(json)
 
   if (parsed === null || isGeocodedAddressEmpty(parsed)) {
