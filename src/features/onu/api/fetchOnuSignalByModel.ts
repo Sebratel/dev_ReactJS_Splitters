@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type {
   OnuSignalByModel,
   OnuModelSignalRow,
@@ -20,8 +19,8 @@ function toNumOrNull(value: unknown): number | null {
 export async function fetchOnuSignalByModel(
   signal?: AbortSignal,
 ): Promise<OnuSignalByModel> {
-  const url = `${env.localBffUrl}/api/onu-diagnostics/by-model`
-  const response = await fetchWithSessionAuth(url, { signal })
+  const url = '/api/onu-diagnostics/by-model'
+  const response = await fetchSplittersApi(url, { signal })
 
   if (response.status === 503) return { generatedAt: null, models: [] }
   if (!response.ok) {

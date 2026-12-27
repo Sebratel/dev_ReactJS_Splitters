@@ -1,4 +1,8 @@
 import { massivaAfetadosProtocolRequestPath } from '@/features/massiva/api/fetchMassivaAfetadosCounts'
+import {
+  requestMassivaSplittersService,
+  usesMassivaSplittersService,
+} from '@/features/massiva/api/massivaSplittersService'
 import { bffClient } from '@/shared/api/bffClient'
 import { env } from '@/shared/config/env'
 import { isJsonObject } from '@/shared/lib/typeGuards'
@@ -76,6 +80,7 @@ export type UpdateMassivaExpectedCloseResult = {
  */
 export async function updateMassivaExpectedClose(input: {
   protocol: number
+  assignmentId?: number | null
   newExpectedClose: Date
 }): Promise<UpdateMassivaExpectedCloseResult> {
   if (input.protocol <= 0) {
@@ -86,8 +91,16 @@ export async function updateMassivaExpectedClose(input: {
     throw new Error('Endpoint de afetados (BFF) não configurado. Defina VITE_MASSIVA_AFETADOS_PATH.')
   }
   const finishDate = toLocalDateTimeParamString(input.newExpectedClose)
-  const path = `${pathBase}?${new URLSearchParams({ finishDate })}`
-  const last: unknown = await bffClient.request<unknown>({ path, method: 'PATCH' })
+  const last: unknown = usesMassivaSplittersService()
+    ? await requestMassivaSplittersService<unknown>({
+        path: `/${input.protocol}/previsao`,
+        method: 'PATCH',
+        body: { assignmentId: input.assignmentId ?? null, expectedCloseAt: finishDate },
+      })
+    : await bffClient.request<unknown>({
+        path: `${pathBase}?${new URLSearchParams({ finishDate })}`,
+        method: 'PATCH',
+      })
   let editorFromResponse: string | null = null
   if (isJsonObject(last)) {
     const o = last

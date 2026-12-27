@@ -1,6 +1,5 @@
 import type { SplitterMapNeighbor } from '@/features/splitters/model/splitterMap'
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 type NeighborApiRow = {
   code?: unknown
@@ -41,11 +40,11 @@ export async function fetchSplitterNeighborsRoutedFromLocalDb(args: {
   originStreet: string | null
   originStreetRaw: string | null
 }> {
-  const url = new URL(`${env.localBffUrl}/api/splitters/neighbors-routed`, window.location.origin)
+  const url = new URL('/api/splitters/neighbors-routed', window.location.origin)
   url.searchParams.set('code', args.code)
   url.searchParams.set('straightRadius', String(args.straightRadiusMeters))
 
-  const response = await fetchWithSessionAuth(url)
+  const response = await fetchSplittersApi(`${url.pathname}${url.search}`)
   if (!response.ok) {
     throw new Error(`Erro ao consultar vizinhos roteados: ${response.status}`)
   }

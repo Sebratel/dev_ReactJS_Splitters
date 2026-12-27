@@ -35,6 +35,12 @@ http {
             # O Basic Auth abaixo é do sistema, não da pessoa: sem esta conferência qualquer um
             # abriria/encerraria massiva sem login. O BFF valida o Bearer e a permissão.
             auth_request           /_gateway_auth;
+            # Quem está operando, segundo a sessão (sobrescreve o que o navegador mandar).
+            auth_request_set       $splitters_user $upstream_http_x_splitters_user;
+            proxy_set_header       X-Splitters-User  $splitters_user;
+            # Só o BFF diz quem é administrador (vazio = o cabeçalho não segue, mesmo se o navegador mandar).
+            auth_request_set       $splitters_admin $upstream_http_x_splitters_admin;
+            proxy_set_header       X-Splitters-Admin $splitters_admin;
             proxy_pass             ${GATEWAY_ORIGIN};
             proxy_http_version     1.1;
             # Upstream HTTPS atrás de proxy com vários domínios: sem SNI o handshake falha

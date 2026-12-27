@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { OnuSplitterSignalSummary } from '@/features/onu/model/onuSplitterSummary'
 
 type ApiResponse = {
@@ -8,10 +7,10 @@ type ApiResponse = {
 }
 
 export async function fetchOnuSummaryBySplitter(): Promise<Map<string, OnuSplitterSignalSummary>> {
-  // Usa localBffUrl + sessão como as demais chamadas ONU. Com fetch relativo, no
+  // Usa fetchSplittersApi com sessão como as demais chamadas ONU. Com fetch relativo, no
   // deploy a rota /api caía no fallback do SPA (index.html) e o parse quebrava.
-  const url = `${env.localBffUrl}/api/onu-diagnostics/summary-by-splitter`
-  const res = await fetchWithSessionAuth(url)
+  const url = '/api/onu-diagnostics/summary-by-splitter'
+  const res = await fetchSplittersApi(url)
   if (res.status === 503) return new Map()
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const json = (await res.json()) as ApiResponse

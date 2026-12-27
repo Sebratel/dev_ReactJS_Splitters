@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   EMPTY_CANCELLATIONS_SUMMARY,
   type CancellationsSummary,
@@ -13,14 +12,14 @@ type ApiResponse = {
 
 /**
  * Resumo de cancelamentos por área desde `startIso` (YYYY-MM-DD). Agregação é
- * server-side; a resposta já vem compacta. Usa localBffUrl + sessão como as demais
+ * server-side; a resposta já vem compacta. Usa fetchSplittersApi com sessão como as demais
  * chamadas ao BFF (fetch relativo cai no fallback do SPA no deploy).
  */
 export async function fetchCancellationsSummary(
   startIso: string,
 ): Promise<CancellationsSummary> {
-  const url = `${env.localBffUrl}/api/cancellations/summary?start=${encodeURIComponent(startIso)}`
-  const res = await fetchWithSessionAuth(url)
+  const url = `/api/cancellations/summary?start=${encodeURIComponent(startIso)}`
+  const res = await fetchSplittersApi(url)
   if (res.status === 503) return EMPTY_CANCELLATIONS_SUMMARY
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const json = (await res.json()) as ApiResponse

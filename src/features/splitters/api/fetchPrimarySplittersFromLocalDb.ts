@@ -1,9 +1,8 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export async function fetchPrimarySplittersFromLocalDb(): Promise<string[]> {
-  const url = `${env.localBffUrl}/api/splitters/primarios`
-  const response = await fetchWithSessionAuth(url)
+  const url = '/api/splitters/primarios'
+  const response = await fetchSplittersApi(url)
 
   if (!response.ok) {
     throw new Error(

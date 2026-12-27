@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { SplitterMapNeighbor } from '@/features/splitters/model/splitterMap'
 
 type SplitterNeighborApiRow = {
@@ -29,11 +28,11 @@ export async function fetchSplitterNeighborsFromLocalDb(args: {
   code: string
   radiusMeters: number
 }): Promise<Array<Omit<SplitterMapNeighbor, 'occupancyBand'>>> {
-  const url = new URL(`${env.localBffUrl}/api/splitters/neighbors`, window.location.origin)
+  const url = new URL('/api/splitters/neighbors', window.location.origin)
   url.searchParams.set('code', args.code)
   url.searchParams.set('radius', String(args.radiusMeters))
 
-  const response = await fetchWithSessionAuth(url)
+  const response = await fetchSplittersApi(`${url.pathname}${url.search}`)
   if (!response.ok) {
     throw new Error(`Erro ao consultar vizinhos do splitter: ${response.status}`)
   }

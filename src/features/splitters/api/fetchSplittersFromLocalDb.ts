@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   mapSplitterTypeText,
   type Splitter,
@@ -164,9 +163,9 @@ export async function fetchSplittersFromLocalDb({
     }
   }
 
-  const url = `${env.localBffUrl}/api/splitters?${queryParams.toString()}`
+  const url = `/api/splitters?${queryParams.toString()}`
 
-  const response = await fetchWithSessionAuth(url)
+  const response = await fetchSplittersApi(url)
   if (!response.ok) {
     throw new Error(`Erro ao consultar BFF Local: ${response.status}`)
   }

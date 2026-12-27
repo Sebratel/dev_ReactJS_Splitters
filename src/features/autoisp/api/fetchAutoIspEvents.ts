@@ -1,6 +1,7 @@
 import { autoIspAuthorizedRequest } from '@/features/autoisp/api/authAutoIsp'
 import { resolveAutoIspUrlPath } from '@/features/autoisp/api/autoIspUrl'
 import { env } from '@/shared/config/env'
+import { fetchSplittersApi, usesSplittersService } from '@/shared/api/splittersApi'
 import { isJsonObject } from '@/shared/lib/typeGuards'
 import type {
   AutoIspEvent,
@@ -118,6 +119,8 @@ export async function fetchAutoIspEvents(
   page = 1,
   perPage = 1000
 ): Promise<AutoIspEvent[]> {
+  if (usesSplittersService()) return fetchEventsFromService()
+
   const merged = new Map<number, AutoIspEvent>()
 
   const runStatuses = async (list: string[]) => {
@@ -147,6 +150,14 @@ export async function fetchAutoIspEvents(
   }
 
   return Array.from(merged.values())
+}
+
+/** O serviço já autentica, junta os status e normaliza; se o AutoISP cair, é erro e não lista vazia. */
+async function fetchEventsFromService(): Promise<AutoIspEvent[]> {
+  const response = await fetchSplittersApi('/api/autoisp/eventos')
+  if (!response.ok) throw new Error(`AutoISP indisponível (HTTP ${response.status}).`)
+  const payload = (await response.json()) as { data: AutoIspEvent[] }
+  return payload.data
 }
 
 /**

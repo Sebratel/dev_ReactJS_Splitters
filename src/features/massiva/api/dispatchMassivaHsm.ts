@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { MassivaAffectedClientSignal } from '@/features/massiva/api/fetchMassivaAffectedSignal'
 
 export type DispatchMassivaHsmResult = {
@@ -15,7 +14,7 @@ export async function dispatchMassivaHsm(input: {
   protocol: number
   clients: Pick<MassivaAffectedClientSignal, 'pppoe' | 'name' | 'phone' | 'contract'>[]
 }): Promise<DispatchMassivaHsmResult> {
-  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massivas/hsm`, {
+  const response = await fetchSplittersApi('/api/massivas/hsm', {
     method: 'POST',
     headers: {
       Accept: 'application/json',

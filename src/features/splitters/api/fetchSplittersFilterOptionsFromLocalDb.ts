@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type SplittersFilterOptions = {
   streets: string[]
@@ -9,8 +8,8 @@ export type SplittersFilterOptions = {
 }
 
 export async function fetchSplittersFilterOptionsFromLocalDb(): Promise<SplittersFilterOptions> {
-  const url = `${env.localBffUrl}/api/splitters/filter-options`
-  const response = await fetchWithSessionAuth(url)
+  const url = '/api/splitters/filter-options'
+  const response = await fetchSplittersApi(url)
   if (!response.ok) {
     throw new Error(
       `Erro ao consultar opções de filtro de splitters no BFF Local: ${response.status}`,

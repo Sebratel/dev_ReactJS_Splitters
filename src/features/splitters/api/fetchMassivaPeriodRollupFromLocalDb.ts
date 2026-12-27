@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type IntelligenceMassivaPeriodRollup = {
   distinctMassivaCount: number
@@ -59,8 +58,8 @@ export async function fetchMassivaPeriodRollupFromLocalDb(
     body.openedAtTo = openedRange.end.toISOString()
   }
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/period-rollup`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/period-rollup',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

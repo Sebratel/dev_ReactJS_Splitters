@@ -142,6 +142,47 @@ describe('guardas por HTTP', () => {
     assert.equal(await check('massiva', 'POST', open), 204);
     assert.equal(await check('gmud', 'DELETE', '/api/v1/gmud/encerrar-via-api'), 204);
   });
+
+  it('gateway-check informa quem é a pessoa só quando libera', async () => {
+    const headers = { 'X-Original-Method': 'POST', 'X-Original-URI': '/api/v1/splitters/massivas/abrir-evento' };
+    const allowed = await call('/check', 'get', 'massiva', headers);
+    assert.equal(allowed.headers.get('x-splitters-user'), encodeURIComponent('massiva@teste'));
+    assert.equal(allowed.headers.get('x-splitters-admin'), null);
+    assert.equal((await call('/check', 'get', 'admin', headers)).headers.get('x-splitters-admin'), 'true');
+    assert.equal((await call('/check', 'get', 'comum', headers)).headers.get('x-splitters-user'), null);
+  });
+});
+
+describe('leituras pelo splitters-service', () => {
+  const painel = '/api/v1/splitters/painel';
+
+  it('as abertas continuam abertas e as de clientes em massiva exigem o módulo', () => {
+    for (const path of ['/olts', '/massiva/routes', '/onu-diagnostics/by-username/ana%40x', '/massiva/history/list?limit=1']) {
+      assert.equal(gatewayPermissionFor('GET', painel + path), null, path);
+    }
+    for (const path of ['/massiva/connections?apCode=1', '/massiva/history/mttd-mttr-kpis', '/eventos/massiva/1/clientes-excluidos', '/../massivas/abrir-evento/k']) {
+      assert.equal(gatewayPermissionFor('GET', painel + path), 'canViewMassiva', path);
+    }
+  });
+
+  it('resultado de uma abertura exige o módulo', () => {
+    assert.equal(gatewayPermissionFor('GET', '/api/v1/splitters/massivas/abrir-evento/k'), 'canViewMassiva');
+    assert.equal(gatewayPermissionFor('POST', '/api/v1/splitters/massivas/abrir-evento'), 'canViewMassiva');
+  });
+
+  it('path disfarçado não escapa', () => {
+    for (const path of ['/massiva/%63onnections', '/olts/../massiva/connections', '/olts/%2e%2e/massiva/connections', '/x%2Fy', '//massiva/connections', '/massiva;a=1/connections', '/%E0%A4%A']) {
+      assert.equal(gatewayPermissionFor('GET', painel + path), 'canViewMassiva', path);
+    }
+  });
+
+  it('POST de consulta aceita sessão; trava, HSM e classificação exigem o módulo', () => {
+    assert.equal(gatewayPermissionFor('POST', `${painel}/massiva/history/period-rollup`), null);
+    assert.equal(gatewayPermissionFor('POST', `${painel}/onu-diagnostics/batch`), null);
+    for (const path of ['/massiva/splitter-guard/reserve', '/massivas/hsm', '/massiva/history/update-classification', '/massiva/connections/batch']) {
+      assert.equal(gatewayPermissionFor('POST', painel + path), 'canViewMassiva', path);
+    }
+  });
 });
 
 describe('gatewayPermissionFor', () => {

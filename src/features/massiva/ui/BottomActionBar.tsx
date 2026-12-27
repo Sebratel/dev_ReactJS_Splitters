@@ -129,7 +129,7 @@ export function BottomActionBar({
             </div>
           ) : null}
           {isError ? (
-            <p className="mt-1 text-xs text-red-700 dark:text-red-200">{formatQueryError(error)}</p>
+            <p className="mt-1 whitespace-pre-line text-xs text-red-700 dark:text-red-200">{formatQueryError(error)}</p>
           ) : null}
           {canOverride ? (
             <div className="mt-2 space-y-2 rounded-lg border border-amber-300/70 bg-amber-50 dark:bg-amber-950/40 p-2.5">

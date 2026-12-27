@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type {
   MassivaClientConflicts,
   MassivaConflictEvent,
@@ -9,7 +8,7 @@ import type {
 const CHUNK_SIZE = 5000
 
 async function fetchChunk(contractIds: readonly number[], signal?: AbortSignal): Promise<MassivaClientConflicts> {
-  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/clientes-em-evento`, {
+  const response = await fetchSplittersApi('/api/massiva/clientes-em-evento', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ contractIds }),
