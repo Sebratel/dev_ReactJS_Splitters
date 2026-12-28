@@ -123,7 +123,8 @@ RUN npx vite build
 # Servidor de produção: nginx alpine com sendfile (sem heap Node.js, ~15 MB RSS)
 FROM nginx:1.27-alpine AS runner
 # gettext fornece envsubst — substitui ${BACKEND_ORIGIN} e ${GATEWAY_ORIGIN} no template
-RUN apk add --no-cache gettext \
+# curl e jq leem as credenciais do gateway no Vault (só quando VAULT_ROLE_ID está na stack)
+RUN apk add --no-cache gettext curl jq \
  && mkdir -p /etc/nginx/conf.d
 COPY nginx.conf.template /etc/nginx/nginx.conf.template
 COPY docker-entrypoint.sh /docker-entrypoint.sh

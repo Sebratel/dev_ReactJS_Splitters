@@ -14,4 +14,5 @@ EXPOSE 3001
 
 # `-r ./apm.cjs` inicia o agente Elastic APM antes dos imports do `index.js`.
 # Sem ELASTIC_APM_SERVER_URL no ambiente, o preload não ativa nada (ver server/apm.cjs).
-CMD ["node", "-r", "./apm.cjs", "index.js"]
+# `--import ./vaultEnv.js` traz os segredos do Vault antes do `index.js`; sem VAULT_ROLE_ID não faz nada.
+CMD ["node", "-r", "./apm.cjs", "--import", "./vaultEnv.js", "index.js"]

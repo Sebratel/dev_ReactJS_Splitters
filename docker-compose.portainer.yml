@@ -12,7 +12,16 @@ services:
       dockerfile: Dockerfile
     mem_limit: 1.5g
     memswap_limit: 1.5g
+    # O Vault roda em outra stack e publica a 8200 no host: "vault.interno" aponta para o host.
+    extra_hosts:
+      - "vault.interno:host-gateway"
     environment:
+      # Segredos no Vault (docs/VAULT.md). Só liga com VAULT_ROLE_ID na stack; aí o Vault vence as variáveis abaixo.
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault.interno:8200}
+      VAULT_ROLE_ID: ${VAULT_ROLE_ID:-}
+      VAULT_SECRET_ID: ${VAULT_SECRET_ID:-}
+      # Caminho do ambiente dentro de `secret/`. Ex.: splitters/staging
+      VAULT_SECRET_PATH: ${VAULT_SECRET_PATH:-}
       NODE_OPTIONS: "--max-old-space-size=1200"
       TZ: America/Sao_Paulo
       NODE_ENV: production
@@ -224,7 +233,16 @@ services:
         - VITE_APM_ENVIRONMENT=${VITE_APM_ENVIRONMENT:-production}
     mem_limit: 256m
     memswap_limit: 256m
+    # O Vault roda em outra stack e publica a 8200 no host: "vault.interno" aponta para o host.
+    extra_hosts:
+      - "vault.interno:host-gateway"
     environment:
+      # Segredos no Vault (docs/VAULT.md). Só liga com VAULT_ROLE_ID na stack; aí o Vault vence as variáveis abaixo.
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault.interno:8200}
+      VAULT_ROLE_ID: ${VAULT_ROLE_ID:-}
+      VAULT_SECRET_ID: ${VAULT_SECRET_ID:-}
+      # Caminho do ambiente dentro de `secret/`. Ex.: splitters/staging
+      VAULT_SECRET_PATH: ${VAULT_SECRET_PATH:-}
       # Proxy do BFF: o SPA chama `/api/...` e o nginx encaminha ao backend
       # pela rede interna do compose (sem expor o backend ao browser, sem CORS).
       BACKEND_ORIGIN: ${BACKEND_ORIGIN:-http://backend:3001}
