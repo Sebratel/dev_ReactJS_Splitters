@@ -5,7 +5,7 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "start": "node -r ./apm.cjs index.js",
+    "start": "node -r ./apm.cjs --import ./vaultEnv.js index.js",
     "dev": "node --watch -r ./apm.cjs index.js",
     "test": "node --test \"*.test.js\" \"lib/*.test.js\""
   },
