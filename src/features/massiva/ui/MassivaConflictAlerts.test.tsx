@@ -17,7 +17,23 @@ describe('MassivaClientConflictsAlert', () => {
     expect(screen.getByText(/não impede a abertura/i)).toBeInTheDocument()
     rerender(<MassivaClientConflictsAlert {...props} openingBlocked />)
     expect(screen.queryByText(/não impede a abertura/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/não libera splitter/i)).toBeInTheDocument()
+    expect(screen.getByText(/também libera o splitter/i)).toBeInTheDocument()
+  })
+})
+
+describe('Relato da liberação', () => {
+  const base = { conflicts: { contractIds: [], events: [] }, onIncludeAnywayChange: () => {} }
+
+  it('Dado splitter ocupado, Quando a caixa está marcada, Então pede o relato', () => {
+    render(<MassivaClientConflictsAlert {...base} splitterBusy includeAnyway />)
+    expect(screen.getByLabelText(/relato da liberação/i)).toBeInTheDocument()
+    expect(screen.getByText(/pelo menos 10 caracteres/i)).toBeInTheDocument()
+  })
+
+  it('Dado splitter ocupado, Quando a caixa está desmarcada, Então oferece a caixa sem pedir relato', () => {
+    render(<MassivaClientConflictsAlert {...base} splitterBusy includeAnyway={false} />)
+    expect(screen.getByRole('checkbox')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/relato da liberação/i)).not.toBeInTheDocument()
   })
 })
 

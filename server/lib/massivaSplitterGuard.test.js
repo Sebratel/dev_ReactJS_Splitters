@@ -25,12 +25,17 @@ test('groupSplitterConflicts agrupa por protocolo e junta os splitters', () => {
   assert.deepEqual(out[0].splitterCodes, ['S1', 'S3']);
 });
 
-test('override exige admin, flag e justificativa suficiente', () => {
-  const ok = { isAdmin: true, override: true, justification: 'Áreas diferentes na mesma CTO' };
+test('Dado um operador com relato, Quando o conflito é só com massiva, Então libera', () => {
+  const ok = { isAdmin: false, override: true, justification: 'Áreas diferentes na mesma CTO' };
   assert.equal(canOverrideSplitterConflict(ok), true);
-  assert.equal(canOverrideSplitterConflict({ ...ok, isAdmin: false }), false);
   assert.equal(canOverrideSplitterConflict({ ...ok, override: false }), false);
   assert.equal(canOverrideSplitterConflict({ ...ok, justification: 'curto' }), false);
+});
+
+test('Dado um conflito com GMUD, Quando o operador não é admin, Então não libera', () => {
+  const gmud = { override: true, justification: 'Áreas diferentes na mesma CTO', hasGmudConflict: true };
+  assert.equal(canOverrideSplitterConflict({ ...gmud, isAdmin: false }), false);
+  assert.equal(canOverrideSplitterConflict({ ...gmud, isAdmin: true }), true);
 });
 
 test('mensagem lista protocolos em conflito e splitters reservados', () => {

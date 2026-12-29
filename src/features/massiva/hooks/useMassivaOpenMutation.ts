@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { trackUsageAction } from '@/features/analytics/api/trackUsageEvent'
 import { openMassivaFromContext } from '@/features/massiva/api/openMassivaFromContext'
+import { isReleaseReasonValid, markReleasedOpening } from '@/features/massiva/lib/markReleasedOpening'
 import { massivaTicketsFromOpenSuccess } from '@/features/massiva/lib/massivaTicketsFromOpenSuccess'
 import {
   appendRecentOpenTicketsToStorage,
@@ -101,12 +102,16 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
           ? crypto.randomUUID()
           : `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
     }
+    const context = { ...readiness.context, idempotencyKey: attemptKeyRef.current }
+    // Liberação: justificativa do administrador (rodapé) ou "incluir mesmo assim" com relato.
+    const draft = useMassivaOpenDraftStore.getState()
+    const released =
+      draft.includeConflictingClients &&
+      draft.releaseProtocols.length > 0 &&
+      isReleaseReasonValid(draft.releaseReason)
+    const reason = splitterOverride?.justification ?? (released ? draft.releaseReason : null)
     mutation.mutate(
-      {
-        ...readiness.context,
-        idempotencyKey: attemptKeyRef.current,
-        ...(splitterOverride ? { splitterOverride } : {}),
-      },
+      reason === null ? context : markReleasedOpening(context, { reason, protocols: draft.releaseProtocols }),
       {
         onSettled: () => {
           submittingRef.current = false

@@ -5,7 +5,7 @@
  *  1) conflito com massiva JÁ aberta no histórico (findOpenSplitterConflicts);
  *  2) reserva (lock) no banco enquanto a abertura está em andamento, para duas pessoas não abrirem a
  *     mesma área ao mesmo tempo (acquireSplitterLocks) — com expiração, para não travar para sempre.
- * Perfil admin pode passar por cima do conflito com justificativa (fica no log).
+ * Qualquer operador libera o conflito com massiva escrevendo o relato; com GMUD em execução, só admin.
  */
 
 export const MAX_SPLITTER_CODES = 500;
@@ -46,9 +46,10 @@ export function groupSplitterConflicts(rows) {
   return [...byProtocol.values()].sort((a, b) => a.protocol - b.protocol);
 }
 
-/** Admin + justificativa suficiente. */
-export function canOverrideSplitterConflict({ isAdmin, override, justification }) {
-  return override === true && isAdmin === true && String(justification ?? '').trim().length >= MIN_OVERRIDE_JUSTIFICATION;
+/** Justificativa suficiente; conflito com GMUD também exige admin. */
+export function canOverrideSplitterConflict({ isAdmin, override, justification, hasGmudConflict }) {
+  if (override !== true || String(justification ?? '').trim().length < MIN_OVERRIDE_JUSTIFICATION) return false;
+  return isAdmin === true || hasGmudConflict !== true;
 }
 
 /**
