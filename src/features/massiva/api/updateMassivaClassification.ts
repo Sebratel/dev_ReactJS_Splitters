@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { MassivaClassificationDraft } from '@/features/massiva/model/massivaClassificationOptions'
 
 export type UpdateMassivaClassificationInput = MassivaClassificationDraft & {
@@ -18,8 +17,8 @@ export type UpdateMassivaClassificationInput = MassivaClassificationDraft & {
 export async function updateMassivaClassification(
   input: UpdateMassivaClassificationInput,
 ): Promise<void> {
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/update-classification`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/update-classification',
     {
       method: 'POST',
       headers: {

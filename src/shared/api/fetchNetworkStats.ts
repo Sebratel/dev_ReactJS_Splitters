@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env';
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 /** Mesma chave em `useNetworkStats` e no painel de inteligência — evita GET duplicado ao mudar de rota. */
 export const NETWORK_STATS_QUERY_KEY = ['network', 'stats'] as const
@@ -35,8 +34,8 @@ export type NetworkStats = {
 }
 
 export async function fetchNetworkStats(): Promise<NetworkStats> {
-  const url = `${env.localBffUrl}/api/stats`;
-  const response = await fetchWithSessionAuth(url);
+  const url = '/api/stats';
+  const response = await fetchSplittersApi(url);
   if (!response.ok) throw new Error('Falha ao buscar estatísticas de rede');
   
   const result = await response.json();

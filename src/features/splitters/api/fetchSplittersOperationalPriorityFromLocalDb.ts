@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { SplittersFetchParams } from '@/features/splitters/api/fetchSplittersFromLocalDb'
 import type {
   SplitterMassivaStats,
@@ -76,8 +75,8 @@ export async function fetchSplittersOperationalPriorityFromLocalDb(
     queryParams.append('oltPort', String(Math.trunc(params.oltPort)))
   }
 
-  const url = `${env.localBffUrl}/api/splitters/operational-priority?${queryParams.toString()}`
-  const response = await fetchWithSessionAuth(url)
+  const url = `/api/splitters/operational-priority?${queryParams.toString()}`
+  const response = await fetchSplittersApi(url)
   if (!response.ok) {
     throw new Error(`Erro ao consultar prioridade operacional: ${response.status}`)
   }

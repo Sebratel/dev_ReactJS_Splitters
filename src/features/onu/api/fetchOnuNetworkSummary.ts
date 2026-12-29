@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type {
   OnuHeatPoint,
   OnuNetworkSummary,
@@ -69,8 +68,8 @@ function parseOltBreakdown(raw: unknown): OnuOltBreakdown[] {
 }
 
 export async function fetchOnuNetworkSummary(): Promise<OnuNetworkSummary | null> {
-  const url = `${env.localBffUrl}/api/onu-diagnostics/summary`
-  const response = await fetchWithSessionAuth(url)
+  const url = '/api/onu-diagnostics/summary'
+  const response = await fetchSplittersApi(url)
 
   if (response.status === 503) return null
   if (!response.ok) {

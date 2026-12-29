@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import { mapConnectionRowsToSplitterBundle } from '@/features/splitters/api/fetchSplitterConnectionsFromLocalDb'
 import type { SplitterCliente } from '@/features/splitters/model/splitterCliente'
 
@@ -51,7 +50,7 @@ export async function fetchAutoIspRoutesByPppoe(
 ): Promise<SplitterCliente[]> {
   if (pppoeUsernames.length === 0) return []
 
-  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/splitters/rotas-por-pppoe`, {
+  const response = await fetchSplittersApi('/api/splitters/rotas-por-pppoe', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pppoes: pppoeUsernames }),

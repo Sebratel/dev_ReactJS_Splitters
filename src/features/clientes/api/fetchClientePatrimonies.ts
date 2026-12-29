@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { ClientePatrimony } from '@/features/clientes/model/clientePatrimony'
 
 function toText(value: unknown): string | null {
@@ -36,8 +35,8 @@ export async function fetchClientePatrimonies(
   clientId: number,
   signal?: AbortSignal,
 ): Promise<ClientePatrimony[]> {
-  const url = `${env.localBffUrl}/api/clientes/${encodeURIComponent(String(clientId))}/patrimonios`
-  const response = await fetchWithSessionAuth(url, { signal })
+  const url = `/api/clientes/${encodeURIComponent(String(clientId))}/patrimonios`
+  const response = await fetchSplittersApi(url, { signal })
 
   if (response.status === 404) return []
   if (!response.ok) {

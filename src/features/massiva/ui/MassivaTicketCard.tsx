@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { getOidcUserDisplayName } from '@/app/auth/oidcUserDisplayName'
 import { updateMassivaExpectedClose } from '@/features/massiva/api/updateMassivaExpectedClose'
+import { usesMassivaSplittersService } from '@/features/massiva/api/massivaSplittersService'
 import { registerMassivaExpectedCloseInLocalDb } from '@/features/massiva/api/registerMassivaExpectedCloseInLocalDb'
 import {
   recordMassivaPrevisaoEncerramentoEdit,
@@ -531,6 +532,7 @@ export function MassivaTicketCard({
       }
       const result = await updateMassivaExpectedClose({
         protocol: ticket.protocol,
+        assignmentId: ticket.assignmentId ?? null,
         newExpectedClose: savedAt,
       })
       return { result, savedAt }
@@ -551,12 +553,15 @@ export function MassivaTicketCard({
       // Persiste no banco local (massiva_history) — fonte de verdade da data exibida
       // para massivas abertas. Sem isto a edição só apareceria neste navegador.
       // Falha aqui não deve derrubar o fluxo (o PATCH no Elleven já ocorreu).
+      // Com o splitters-service, a chamada anterior já gravou os dois lados.
       try {
-        await registerMassivaExpectedCloseInLocalDb({
-          protocol: ticket.protocol,
-          assignmentId: ticket.assignmentId ?? null,
-          expectedCloseAt: savedAt,
-        })
+        if (!usesMassivaSplittersService()) {
+          await registerMassivaExpectedCloseInLocalDb({
+            protocol: ticket.protocol,
+            assignmentId: ticket.assignmentId ?? null,
+            expectedCloseAt: savedAt,
+          })
+        }
       } catch (err) {
         if (import.meta.env.DEV) {
           console.warn('[Massiva] Falha ao gravar previsão no banco local:', err)

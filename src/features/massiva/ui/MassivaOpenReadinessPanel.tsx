@@ -164,7 +164,7 @@ export function MassivaOpenReadinessPanel({
         isError={openMutation.isError}
         successPayload={openMutation.data}
         error={openMutation.error}
-        onSubmit={openMutation.submitOpen}
+        onSubmit={() => openMutation.submitOpen()}
         onDismiss={openMutation.dismissMutation}
         submitBlockedReason={submitBlockedReason}
         postAuthHint={postAuthHint}

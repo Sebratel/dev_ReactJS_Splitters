@@ -14,8 +14,12 @@
  *  - Cria em `massiva_history` o protocolo que está na lista do Elleven e NÃO está na plataforma
  *    (somente dentro da janela de dias e depois de uma carência, para não disputar com a gravação normal).
  *    A linha recuperada tem source = 'conferencia-elleven' (a tela usa isso para o selo "Recuperada do Elleven").
- *  - Só CONTA/REPORTA divergências de status (não altera nada): local 'aberta' x Elleven finalizado, e
- *    local 'encerrada'/'cancelada' x Elleven aberto (esta é tratada hoje pelo fluxo N8N de reconciliação).
+ *  - Reconcilia (MBA-1982): local 'aberta' x Elleven finalizado -> grava o desfecho local (cancelada/encerrada,
+ *    só se ainda estiver 'aberta'). E se o item cancelado no Elleven é uma INFRA com massivas abertas ligadas
+ *    (infra_assignment_id), cancela essas massivas (callback onInfraCancelled). Desligue com
+ *    MASSIVA_CONFERENCIA_RECONCILIAR=false; em simulação (dry-run) nada é gravado.
+ *  - Só REPORTA: local 'encerrada'/'cancelada' x Elleven aberto (tratada pelo fluxo N8N de reconciliação).
+ *  - A cada execução, repete as cascatas pendentes (onRetryPending).
  *
  * LIMITAÇÕES (importante)
  *  - A lista do Elleven NÃO é o histórico completo: o endpoint devolve uma janela de itens e já se viu protocolo
@@ -67,6 +71,7 @@ export function readConferenciaConfig(env = process.env) {
     janelaDias: intEnv(env.MASSIVA_CONFERENCIA_JANELA_DIAS, 7, 1, 365),
     carenciaMinutos: intEnv(env.MASSIVA_CONFERENCIA_CARENCIA_MINUTOS, 10, 0, 1440),
     alertUrl: String(env.MASSIVA_CONFERENCIA_ALERT_WEBHOOK_URL ?? '').trim(),
+    reconciliar: String(env.MASSIVA_CONFERENCIA_RECONCILIAR ?? '').trim().toLowerCase() !== 'false',
   };
 }
 
@@ -330,6 +335,8 @@ export function createConferenciaService({
   logger,
   nowFn = () => new Date(),
   notify = null,
+  onInfraCancelled = null,
+  onRetryPending = null,
 } = {}) {
   const send = notify ?? createWebhookNotifier({ env, fetchImpl, logger });
   let running = false;
@@ -467,6 +474,11 @@ export function createConferenciaService({
       invalidas: plano.invalidas,
     };
 
+    const reconciliacao = { atualizadas: [], cascatas: [], pendenciasReprocessadas: null, erros: [] };
+    if (!dryRun && cfg.reconciliar) {
+      await reconciliar({ items, localStatus, divergencias, reconciliacao, now, janelaDias: cfg.janelaDias });
+    }
+
     const criadas = [];
     const falhas = [];
     const conflitos = [];
@@ -513,7 +525,67 @@ export function createConferenciaService({
       semRegistro,
       foraDaJanela,
       divergencias,
+      reconciliacao,
     });
+  }
+
+  /** Aplica o desfecho do Elleven no histórico local e cancela as massivas de infra cancelada (best effort). */
+  async function reconciliar({ items, localStatus, divergencias, reconciliacao, now, janelaDias }) {
+    const porProtocolo = new Map();
+    for (const item of items) {
+      const p = positiveInt(item?.protocolo);
+      if (p !== null) porProtocolo.set(p, item);
+    }
+    // 1) aberta local x finalizada no Elleven -> grava o desfecho
+    for (const d of divergencias.abertaLocalFinalizadaElleven) {
+      const item = porProtocolo.get(d.protocolo);
+      if (!item || typeof store.reconcileFinalizada !== 'function') continue;
+      const row = mapEllevenItemToRow(item);
+      try {
+        const r = await store.reconcileFinalizada({
+          protocol: row.protocol,
+          status: row.status,
+          closedAt: row.closedAt,
+          closeDescription: 'Finalizada no Elleven; status atualizado pela conferência.',
+          closedBy: CONFERENCIA_CLOSED_BY,
+        });
+        if (r?.updated) reconciliacao.atualizadas.push({ protocolo: row.protocol, status: row.status });
+      } catch (error) {
+        reconciliacao.erros.push({ protocolo: row.protocol, erro: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
+    // 2) infra cancelada no Elleven (direto, fora da plataforma) -> cancela as massivas abertas ligadas a ela
+    if (typeof onInfraCancelled === 'function' && typeof store.getOpenMassivasLinkedToInfra === 'function') {
+      const inicioMs = now.getTime() - janelaDias * 86_400_000;
+      const canceladas = items.filter((i) => {
+        const criadoMs = naiveToEpochMs(toMysqlNaive(i?.criacao));
+        return isFinalizado(i) && /cancel/i.test(text(i?.status)) && positiveInt(i?.id) !== null && Number.isFinite(criadoMs) && criadoMs >= inicioMs;
+      });
+      let ligadas = [];
+      try {
+        ligadas = await store.getOpenMassivasLinkedToInfra(canceladas.map((i) => positiveInt(i.id)));
+      } catch (error) {
+        reconciliacao.erros.push({ erro: `Falha ao buscar massivas ligadas: ${String(error?.message ?? error).slice(0, 200)}` });
+      }
+      const infraIds = [...new Set(ligadas.map((l) => l.infraAssignmentId))];
+      for (const infraId of infraIds) {
+        const infra = canceladas.find((i) => positiveInt(i.id) === infraId);
+        try {
+          const r = await onInfraCancelled({ infraAssignmentId: infraId, infraProtocol: positiveInt(infra?.protocolo), closedAt: toMysqlNaive(infra?.finalizado) });
+          if (r) reconciliacao.cascatas.push({ infraAssignmentId: infraId, ...r });
+        } catch (error) {
+          reconciliacao.erros.push({ erro: String(error?.message ?? error).slice(0, 300) });
+        }
+      }
+    }
+    // 3) repete as cascatas que falharam antes
+    if (typeof onRetryPending === 'function') {
+      try {
+        reconciliacao.pendenciasReprocessadas = await onRetryPending();
+      } catch (error) {
+        reconciliacao.erros.push({ erro: String(error?.message ?? error).slice(0, 300) });
+      }
+    }
   }
 
   /** Executa uma conferência. Nunca lança; sem sobreposição. */

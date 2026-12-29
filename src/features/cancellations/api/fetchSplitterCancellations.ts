@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   EMPTY_SPLITTER_CANCELLATIONS,
   type SplitterCancellations,
@@ -20,7 +19,7 @@ export type SplitterCancellationsParams = {
 }
 
 /**
- * Cancelamentos de um único splitter (por título, do JSON da Voalle). Usa localBffUrl +
+ * Cancelamentos de um único splitter (por título, do JSON da Voalle). Usa fetchSplittersApi com
  * sessão como as demais chamadas ao BFF. 503 → resposta vazia (banco indisponível).
  */
 export async function fetchSplitterCancellations(
@@ -30,8 +29,8 @@ export async function fetchSplitterCancellations(
   if (params.eventAt) search.set('eventAt', params.eventAt)
   if (params.windowDays) search.set('windowDays', String(params.windowDays))
 
-  const url = `${env.localBffUrl}/api/cancellations/by-splitter?${search.toString()}`
-  const res = await fetchWithSessionAuth(url)
+  const url = `/api/cancellations/by-splitter?${search.toString()}`
+  const res = await fetchSplittersApi(url)
   if (res.status === 503) return EMPTY_SPLITTER_CANCELLATIONS
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const json = (await res.json()) as ApiResponse

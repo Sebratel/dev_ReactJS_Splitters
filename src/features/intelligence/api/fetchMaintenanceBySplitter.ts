@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type MaintenanceBySplitterRow = {
   splitterCode: string
@@ -53,8 +52,8 @@ export async function fetchMaintenanceBySplitter(
     start: start.toISOString(),
     end: end.toISOString(),
   })
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/intelligence/maintenance-by-splitter?${params}`,
+  const response = await fetchSplittersApi(
+    `/api/intelligence/maintenance-by-splitter?${params}`,
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar manutenções por splitter no BFF Local: ${response.status}`)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   APROVADA_FINAL_SQL,
   assertCommitteeMember,
+  assertPodeGerirLista,
   changesCommitteeDecision,
   isCommitteeMember,
   isGmudAprovadaFinal,
@@ -80,4 +81,13 @@ test('podeDecidirComoComite: membro da lista ou admin', () => {
   assert.equal(podeDecidirComoComite({ members: [], email: 'ana@x.com' }), false);
   assert.equal(podeDecidirComoComite({ members: [], email: 'ana@x.com', isAdmin: true }), true);
   assert.equal(podeDecidirComoComite(), false);
+});
+
+test('assertPodeGerirLista: só admin mexe no Comitê; áreas e COR seguem com quem configura', () => {
+  assert.throws(() => assertPodeGerirLista('comite', { isAdmin: false }), (e) => e.statusCode === 403 && /administrador/.test(e.message));
+  assert.throws(() => assertPodeGerirLista('comite'), (e) => e.statusCode === 403);
+  assert.doesNotThrow(() => assertPodeGerirLista('comite', { isAdmin: true }));
+  assert.doesNotThrow(() => assertPodeGerirLista('areas', { isAdmin: false }));
+  assert.doesNotThrow(() => assertPodeGerirLista('cor', { isAdmin: false }));
+  assert.doesNotThrow(() => assertPodeGerirLista(null, { isAdmin: false }), 'item inexistente: a rota responde 404 depois');
 });

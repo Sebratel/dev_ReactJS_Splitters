@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 // ── Types ───────────────────────────────────────────────────────────────────────
 
@@ -75,11 +74,11 @@ export type CondoRedistributionData = {
 
 export async function fetchCondoRedistributionFromLocalDb(): Promise<CondoRedistributionData> {
   const url = new URL(
-    `${env.localBffUrl}/api/splitters/condo-redistribution`,
+    '/api/splitters/condo-redistribution',
     window.location.origin,
   )
 
-  const response = await fetchWithSessionAuth(url, { cache: 'no-store' })
+  const response = await fetchSplittersApi(`${url.pathname}${url.search}`, { cache: 'no-store' })
   if (!response.ok) {
     throw new Error(`Erro ao consultar redistribuição de condomínio: ${response.status}`)
   }

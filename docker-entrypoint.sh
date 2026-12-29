@@ -3,6 +3,28 @@
 # Gera snippets condicionais e substitui variáveis no template antes de iniciar o nginx.
 set -e
 
+# ── 0. Segredos no Vault (opcional — ver docs/VAULT.md) ───────────────────────
+# Sem VAULT_ROLE_ID valem as variáveis da stack. Com ele, lê só as chaves que o nginx usa.
+if [ -n "$VAULT_ROLE_ID" ]; then
+  if [ -z "$VAULT_SECRET_ID" ] || [ -z "$VAULT_ADDR" ] || [ -z "$VAULT_SECRET_PATH" ]; then
+    echo "[entrypoint] ERRO: com VAULT_ROLE_ID, defina VAULT_SECRET_ID, VAULT_ADDR e VAULT_SECRET_PATH." >&2
+    exit 1
+  fi
+  # Credenciais vão por stdin (`@-`), nunca como argumento visível na lista de processos.
+  VAULT_LOGIN=$(jq -n '{role_id: env.VAULT_ROLE_ID, secret_id: env.VAULT_SECRET_ID}' \
+    | curl -fsS --max-time 10 -H 'Content-Type: application/json' --data @- "${VAULT_ADDR%/}/v1/auth/approle/login") \
+    || { echo "[entrypoint] ERRO: login no Vault falhou. Container não iniciado." >&2; exit 1; }
+  VAULT_DATA=$(printf '%s' "$VAULT_LOGIN" | jq -r '"X-Vault-Token: " + .auth.client_token' \
+    | curl -fsS --max-time 10 -H @- "${VAULT_ADDR%/}/v1/secret/data/$VAULT_SECRET_PATH") \
+    || { echo "[entrypoint] ERRO: leitura de secret/$VAULT_SECRET_PATH falhou. Container não iniciado." >&2; exit 1; }
+  for VAULT_KEY in GATEWAY_ORIGIN GATEWAY_BASIC_AUTH_USER GATEWAY_BASIC_AUTH_PASSWORD AUTOISP_ORIGIN; do
+    VAULT_VALUE=$(printf '%s' "$VAULT_DATA" | jq -r --arg k "$VAULT_KEY" '.data.data[$k] // empty')
+    [ -z "$VAULT_VALUE" ] || export "$VAULT_KEY=$VAULT_VALUE"
+  done
+  unset VAULT_ROLE_ID VAULT_SECRET_ID VAULT_LOGIN VAULT_DATA VAULT_VALUE VAULT_KEY
+  echo "[entrypoint] Credenciais do gateway lidas do Vault"
+fi
+
 # ── 1. Basic Auth para o gateway (server-side, sem popup no browser) ──────────
 GATEWAY_AUTH_CONF=/etc/nginx/conf.d/gateway-auth.conf
 
@@ -62,4 +84,5 @@ echo "[entrypoint] nginx.conf gerado — BACKEND: ${BACKEND_ORIGIN:-n/a} | GATEW
 
 # ── 5. Validar config e iniciar nginx ─────────────────────────────────────────
 nginx -t
+unset GATEWAY_BASIC_AUTH_PASSWORD B64
 exec nginx -g 'daemon off;'

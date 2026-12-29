@@ -1,5 +1,4 @@
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
-import { env } from '@/shared/config/env'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export async function fetchMassivaOpenFilterSplitterCodes(input: {
   protocols: readonly number[]
@@ -25,8 +24,8 @@ export async function fetchMassivaOpenFilterSplitterCodes(input: {
     params.set('ticketSplitterCodes', ticketSplitterCodes.join(','))
   }
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/open-filter-splitter-codes?${params.toString()}`,
+  const response = await fetchSplittersApi(
+    `/api/massiva/history/open-filter-splitter-codes?${params.toString()}`,
   )
   if (!response.ok) {
     throw new Error(

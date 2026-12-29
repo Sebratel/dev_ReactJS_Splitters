@@ -47,12 +47,12 @@ type SessionState = {
   tokenExpiresAtMs: number | null
   user: SessionUser | null
   /**
-   * Sessão aberta pelo Hub Apps (token personalizado do Firebase, ver `lib/hubSso.ts`).
-   * O Bearer passa a ser o ID token do Firebase e o refresh pelo Google fica desligado:
-   * o redirecionamento ao Google não abre dentro do iframe do Hub.
+   * O Bearer é o ID token do Firebase, renovado pelo SDK: sessão aberta pelo Hub Apps (ver
+   * `lib/hubSso.ts`) ou login direto em que o Google recusou o token dele. O refresh pelo Google
+   * fica desligado; no iframe do Hub esse redirecionamento nem abre.
    */
-  viaHub: boolean
-  setViaHub: (viaHub: boolean) => void
+  usesFirebaseToken: boolean
+  setUsesFirebaseToken: (usesFirebaseToken: boolean) => void
   setSessionToken: (token: string | null) => void
   setSessionTokenWithExpiry: (token: string | null, tokenExpiresAtMs?: number | null) => void
   setAuthStatus: (status: AuthStatus) => void
@@ -67,9 +67,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   sessionToken: null,
   tokenExpiresAtMs: null,
   user: null,
-  viaHub: false,
+  usesFirebaseToken: false,
 
-  setViaHub: (viaHub) => set({ viaHub }),
+  setUsesFirebaseToken: (usesFirebaseToken) => set({ usesFirebaseToken }),
   setSessionToken: (sessionToken) => set({ sessionToken }),
   setSessionTokenWithExpiry: (sessionToken, tokenExpiresAtMs = null) =>
     set({ sessionToken, tokenExpiresAtMs }),
@@ -171,7 +171,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionToken: null,
       tokenExpiresAtMs: null,
       user: null,
-      viaHub: false,
+      usesFirebaseToken: false,
       status: 'unauthenticated',
     })
   },
@@ -180,6 +180,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 function handleCrossTabStorageEvent(event: StorageEvent): void {
   if (event.storageArea !== localStorage) return
   if (event.key !== SESSION_STORAGE_KEY) return
+  // O token do Firebase não vem do localStorage: outra aba limpar ou gravar ali não diz respeito
+  // a esta. O logout chega pelo próprio Firebase.
+  if (useSessionStore.getState().usesFirebaseToken) return
 
   if (event.newValue === null || event.newValue === '') {
     useSessionStore.getState().clearSession()

@@ -29,6 +29,24 @@ function pickPositiveInt(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null
 }
 
+async function postInfra(
+  input: OpenInfraSolicitationInput,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const path = env.massivaInfraOpenPath.trim()
+  if (path === '') {
+    throw new Error('Defina VITE_MASSIVA_INFRA_OPEN_PATH para abrir protocolo de infraestrutura.')
+  }
+  return bffClient.request({
+    path,
+    method: 'POST',
+    headers: input.idempotencyKey
+      ? { 'Idempotency-Key': input.idempotencyKey }
+      : undefined,
+    body,
+  })
+}
+
 /**
  * Abre um protocolo de infraestrutura vinculado à massiva no gateway
  * (`abrir-protocolo-infra-via-api` → Voalle `opendetailedsolicitation`).
@@ -37,33 +55,21 @@ function pickPositiveInt(value: unknown): number | null {
 export async function openInfraSolicitation(
   input: OpenInfraSolicitationInput,
 ): Promise<OpenInfraSolicitationResult> {
-  const path = env.massivaInfraOpenPath.trim()
-  if (path === '') {
-    throw new Error('Defina VITE_MASSIVA_INFRA_OPEN_PATH para abrir protocolo de infraestrutura.')
-  }
-
-  const data = await bffClient.request<Record<string, unknown>>({
-    path,
-    method: 'POST',
-    headers: input.idempotencyKey
-      ? { 'Idempotency-Key': input.idempotencyKey }
-      : undefined,
-    body: {
-      infraType: input.infraType,
-      personId: input.personId,
-      authenticationAccessPointCode:
-        input.authenticationAccessPointCode && input.authenticationAccessPointCode.trim() !== ''
-          ? input.authenticationAccessPointCode
-          : undefined,
-      authenticationSiteCode:
-        input.authenticationSiteCode && input.authenticationSiteCode.trim() !== ''
-          ? input.authenticationSiteCode.trim()
-          : undefined,
-      assignment: {
-        title: input.assignmentTitle,
-        description: input.assignmentDescription,
-        finalDate: input.assignmentFinalDateIso,
-      },
+  const data = await postInfra(input, {
+    infraType: input.infraType,
+    personId: input.personId,
+    authenticationAccessPointCode:
+      input.authenticationAccessPointCode && input.authenticationAccessPointCode.trim() !== ''
+        ? input.authenticationAccessPointCode
+        : undefined,
+    authenticationSiteCode:
+      input.authenticationSiteCode && input.authenticationSiteCode.trim() !== ''
+        ? input.authenticationSiteCode.trim()
+        : undefined,
+    assignment: {
+      title: input.assignmentTitle,
+      description: input.assignmentDescription,
+      finalDate: input.assignmentFinalDateIso,
     },
   })
 

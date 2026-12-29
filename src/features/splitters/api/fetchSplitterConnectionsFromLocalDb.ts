@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   CLIENT_LATITUDE_ROW_KEYS,
   CLIENT_LONGITUDE_ROW_KEYS,
@@ -88,8 +87,8 @@ function buildRequestUrl(input?: FetchConnectionsInput): string {
   const filters = typeof input === 'object' && input !== null ? input.filters : undefined
 
   let url = code
-    ? `${env.localBffUrl}/api/splitters/connections?code=${encodeURIComponent(code)}`
-    : `${env.localBffUrl}/api/massiva/connections`
+    ? `/api/splitters/connections?code=${encodeURIComponent(code)}`
+    : '/api/massiva/connections'
 
   if (!code && filters) {
     const params = new URLSearchParams()
@@ -118,7 +117,7 @@ function buildRequestUrl(input?: FetchConnectionsInput): string {
 }
 
 async function fetchConnectionsRows(input?: FetchConnectionsInput): Promise<Record<string, unknown>[]> {
-  const response = await fetchWithSessionAuth(buildRequestUrl(input))
+  const response = await fetchSplittersApi(buildRequestUrl(input))
   if (!response.ok) {
     throw new Error(`Erro ao consultar BFF Local para Conexoes: ${response.status}`)
   }
@@ -294,7 +293,7 @@ export async function fetchMassivaConnectionsFromLocalDbByRoutes(
   routes: MassivaConnectionBatchRoute[],
 ): Promise<SplitterCliente[]> {
   if (routes.length === 0) return []
-  const response = await fetchWithSessionAuth(`${env.localBffUrl}/api/massiva/connections/batch`, {
+  const response = await fetchSplittersApi('/api/massiva/connections/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ routes }),
@@ -335,8 +334,8 @@ export async function fetchMassivaConnectionsBatchSummary(
   if (routes.length === 0) {
     return { counts: { total: 0, pppoe: 0, corporate: 0, uniqueAuthIds: 0 }, sample: [] }
   }
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/connections/batch-summary`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/connections/batch-summary',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

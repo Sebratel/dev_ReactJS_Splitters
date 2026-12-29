@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import {
   normalizeClientName,
   type ProjectedSignal,
@@ -35,8 +34,8 @@ export async function fetchProjectedSignalsBatch(
     // Generoso: um nome pode retornar vários registros (atendimentos).
     registrosPorPagina: String(Math.min(2000, Math.max(200, clean.length * 30))),
   })
-  const url = `${env.localBffUrl}/api/geogrid/clientesAtendimentos?${params.toString()}`
-  const response = await fetchWithSessionAuth(url)
+  const url = `/api/geogrid/clientesAtendimentos?${params.toString()}`
+  const response = await fetchSplittersApi(url)
 
   if (response.status === 502 || response.status === 404) return result
   if (!response.ok) {

@@ -1,6 +1,5 @@
 import type { MassivaPeriodSplitterLink } from '@/features/massiva/lib/lifecycleMassivaBuckets'
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export async function fetchMassivaPeriodSplitterLinksFromLocalDb(
   openedRange?: { start: Date; end: Date },
@@ -11,8 +10,8 @@ export async function fetchMassivaPeriodSplitterLinksFromLocalDb(
     body.openedAtTo = openedRange.end.toISOString()
   }
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/period-links`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/period-links',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

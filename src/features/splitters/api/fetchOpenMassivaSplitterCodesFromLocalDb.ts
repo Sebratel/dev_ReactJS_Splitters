@@ -1,9 +1,8 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export async function fetchOpenMassivaSplitterCodesFromLocalDb(): Promise<string[]> {
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/open-splitter-codes`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/open-splitter-codes',
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar splitters com massiva aberta no BFF Local: ${response.status}`)

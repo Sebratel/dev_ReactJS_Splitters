@@ -16,6 +16,8 @@ import { buildMassivaOpenRequestBody } from '@/features/massiva/lib/buildMassiva
 import { massivaLocalDateTimeToGatewayIso } from '@/features/massiva/lib/validateMassivaOpenDraft'
 import { fetchMassivaConnectionsFromLocalDbByRoutes } from '@/features/splitters/api/fetchSplitterConnectionsFromLocalDb'
 import { registerOpenedMassivaHistoryInLocalDb } from '@/features/massiva/api/registerOpenedMassivaHistoryInLocalDb'
+import { usesMassivaSplittersService } from '@/features/massiva/api/massivaSplittersService'
+import { openMassivaEventOnServer } from '@/features/massiva/api/openMassivaEventOnServer'
 import { registerMassivaAffectedClientsInLocalDb } from '@/features/massiva/api/registerMassivaAffectedClientsInLocalDb'
 import { openInfraSolicitation } from '@/features/massiva/api/openInfraSolicitation'
 import {
@@ -36,6 +38,12 @@ import {
   type MassivaOpenSingleResult,
 } from '@/features/massiva/model/massivaOpenMutation'
 import type { MassivaOpenFinalContext } from '@/features/massiva/model/massivaOpenReadiness'
+import {
+  collectSplitterCodes,
+  collectSplitterLabels,
+  releaseMassivaSplitters,
+  reserveMassivaSplitters,
+} from '@/features/massiva/api/massivaSplitterGuard'
 import { bffClient } from '@/shared/api/bffClient'
 import { ApiError, NetworkError } from '@/shared/api/apiError'
 import { env } from '@/shared/config/env'
@@ -337,6 +345,31 @@ async function registerOpenedHistoryEarly(
   }
 }
 
+/** Abre UM ponto de acesso e deixa a linha do histórico criada (a segunda parte é de melhor esforço). */
+async function openAccessPoint(
+  context: MassivaOpenFinalContext,
+  req: MassivaOpenFinalContext['plan']['requests'][number],
+  path: string,
+  signal?: AbortSignal,
+): Promise<MassivaOpenSingleResult> {
+  const accessPointCode = req.authenticationAccessPointCode
+  const body = buildMassivaOpenRequestBody(context, req)
+  // Chave por AP: cada ponto de acesso é um protocolo distinto (não deduplicar entre si),
+  // mas estável entre retries da mesma tentativa (o gateway deduplica a repetição).
+  const idempotencyKey = context.idempotencyKey ? `${context.idempotencyKey}:${accessPointCode}` : undefined
+
+  const data: unknown = await bffClient.request({
+    path,
+    method: 'POST',
+    body,
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    signal,
+  })
+  const parsed = parseMassivaOpenHttpResult(data, accessPointCode)
+  await registerOpenedHistoryEarly(context, parsed)
+  return parsed
+}
+
 /**
  * Registra os clientes que ficaram de fora deste AP por já estarem em outro evento: os que o próprio front
  * deixou de fora (conhecem o evento que os segurou) e os que o gateway recusou na hora de gravar (sem o evento).
@@ -376,10 +409,34 @@ async function recordExcludedForAp(
 }
 
 /**
- * Um POST por entrada em `context.plan.requests` — paridade sequência em `_openMassiva`.
+ * Com o splitters-service ligado, a abertura inteira é uma chamada só e tudo abaixo roda lá. Desligado:
+ * um POST por entrada em `context.plan.requests` — paridade sequência em `_openMassiva`.
  * Em seguida: POST de afetados (seleção da rota) ou encerramento automático se não houver clientes mapeáveis.
  */
 export async function openMassivaFromContext(
+  inputContext: MassivaOpenFinalContext,
+  signal?: AbortSignal,
+): Promise<MassivaOpenMutationSuccessPayload> {
+  if (usesMassivaSplittersService()) return openMassivaEventOnServer(inputContext, signal)
+
+  // Trava por splitter (MBA-1979): bloqueia se já há massiva aberta no mesmo splitter ou outra abertura em
+  // andamento. A reserva vale só durante a abertura e é liberada no fim (expira sozinha se algo falhar).
+  const guardToken = await reserveMassivaSplitters(
+    collectSplitterCodes(inputContext.basis.topology.routes),
+    {
+      signal,
+      override: inputContext.splitterOverride,
+      labels: collectSplitterLabels(inputContext.basis.topology.routes),
+    },
+  )
+  try {
+    return await openMassivaGuarded(inputContext, signal)
+  } finally {
+    await releaseMassivaSplitters(guardToken)
+  }
+}
+
+async function openMassivaGuarded(
   inputContext: MassivaOpenFinalContext,
   signal?: AbortSignal,
 ): Promise<MassivaOpenMutationSuccessPayload> {
@@ -401,24 +458,8 @@ export async function openMassivaFromContext(
   const failures: Array<{ accessPointCode: string; message: string }> = []
 
   for (const req of context.plan.requests) {
-    const body = buildMassivaOpenRequestBody(context, req)
-    // Chave por AP: cada ponto de acesso é um protocolo distinto (não deduplicar entre si),
-    // mas estável entre retries da mesma tentativa (o gateway deduplica a repetição).
-    const openHeaders = context.idempotencyKey
-      ? { 'Idempotency-Key': `${context.idempotencyKey}:${req.authenticationAccessPointCode}` }
-      : undefined
-
     try {
-      const data: unknown = await bffClient.request({
-        path,
-        method: 'POST',
-        body,
-        headers: openHeaders,
-        signal,
-      })
-      const parsed = parseMassivaOpenHttpResult(data, req.authenticationAccessPointCode)
-      successes.push(parsed)
-      await registerOpenedHistoryEarly(context, parsed)
+      successes.push(await openAccessPoint(context, req, path, signal))
     } catch (e) {
       console.error(`[Massiva] Falha no AP: ${req.authenticationAccessPointCode}`, e)
       const message = isAmbiguousMassivaOpenFailure(e)
@@ -556,7 +597,7 @@ export async function openMassivaFromContext(
 
     let gatewaySkipped: number[] = []
     try {
-      const afetadosResponse: unknown = await bffClient.request({
+      const afetadosResponse = await bffClient.request<unknown>({
         path: afetadosPath,
         method: 'POST',
         body: afetadosBody,

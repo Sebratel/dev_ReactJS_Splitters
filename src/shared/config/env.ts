@@ -144,6 +144,16 @@ export const env = {
    * mas sempre como path relativo ao `bffBaseUrl`). Ex.: `/api/v1/massivas/recuperar-pelo-banco`
    */
   massivaListPath: massivaListPathResolved(),
+  /**
+   * Grava massivas pelo splitters-service (Elleven e MariaDB numa chamada só) em vez de chamar o gateway e o
+   * backend Node em separado. Desligado por padrão: exige o splitters-service novo publicado no gateway.
+   */
+  massivaSplittersService: import.meta.env.VITE_MASSIVA_SPLITTERS_SERVICE === 'true',
+  /**
+   * Lê splitters, massivas, ONU, clientes, GeoGrid, AutoISP e endereços pelo splitters-service em vez do backend
+   * Node (ver `splittersApi.ts`). Desligado por padrão: exige as rotas `/api/v1/splitters/painel` no gateway.
+   */
+  painelSplittersService: import.meta.env.VITE_PAINEL_SPLITTERS_SERVICE === 'true',
   /** POST de abertura de massiva no BFF (paridade `MASSIVA_API_GATEWAY_ENDPOINT` no Flutter, como path). */
   massivaOpenPath: massivaOpenPathResolved(),
   /** DELETE para encerramento de massiva no BFF (paridade `finalizar-chamado-via-api`). */
@@ -308,6 +318,8 @@ export function isGoogleIdentityConfigured(): boolean {
  */
 export function isAutoIspBrowserReady(): boolean {
   if (!isAutoIspConfigured()) return false
+  // O navegador só fala com o gateway: não há CORS a contornar.
+  if (env.painelSplittersService) return true
   const ev = env.autoIspEventsEndpoint.trim()
   return ev.includes('://') || ev.startsWith('/__autoisp')
 }

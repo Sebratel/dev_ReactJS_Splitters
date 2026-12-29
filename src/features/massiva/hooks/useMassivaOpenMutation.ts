@@ -11,8 +11,9 @@ import { massivaKeys } from '@/features/massiva/model/massivaKeys'
 import { splittersKeys } from '@/features/splitters/model/splittersKeys'
 import { clearPendingGmudLink, getPendingGmudLink } from '@/features/gmud/lib/pendingGmudLink'
 import { linkMassivaToGmud } from '@/features/gmud/api/gmudLinks'
-import type {
-  MassivaOpenMutationSuccessPayload,
+import {
+  isMassivaOpenAggregateError,
+  type MassivaOpenMutationSuccessPayload,
 } from '@/features/massiva/model/massivaOpenMutation'
 import type {
   MassivaOpenFinalContext,
@@ -40,6 +41,12 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
     MassivaOpenFinalContext
   >({
     mutationFn: (context) => openMassivaFromContext(context),
+    onError: (error) => {
+      // Falha parcial: os pontos que abriram já existem e precisam aparecer na lista.
+      if (isMassivaOpenAggregateError(error) && error.successes.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: massivaKeys.all })
+      }
+    },
     onSuccess: (data, context) => {
       resetDraft()
       attemptKeyRef.current = null // rotaciona a chave após sucesso
@@ -84,7 +91,7 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
   // `onSettled` (sucesso ou erro), permitindo um novo envio legítimo depois.
   const submittingRef = useRef(false)
 
-  const submitOpen = () => {
+  const submitOpen = (splitterOverride?: { justification: string }) => {
     if (submittingRef.current || mutation.isPending) return
     if (readiness.status !== 'ready-to-open') return
     submittingRef.current = true
@@ -95,7 +102,11 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
           : `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
     }
     mutation.mutate(
-      { ...readiness.context, idempotencyKey: attemptKeyRef.current },
+      {
+        ...readiness.context,
+        idempotencyKey: attemptKeyRef.current,
+        ...(splitterOverride ? { splitterOverride } : {}),
+      },
       {
         onSettled: () => {
           submittingRef.current = false

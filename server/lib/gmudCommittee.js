@@ -51,6 +51,17 @@ export function podeDecidirComoComite({ members, email, isAdmin } = {}) {
 }
 
 /**
+ * Quem pode incluir ou tirar pessoas de uma lista das Configurações da GMUD. A permissão "Configurar GMUD" também é
+ * dada a quem não é admin; sem esta trava, essa pessoa se poria no Comitê e passaria a aprovar GMUDs. As áreas e o
+ * COR seguem com quem configura. `listKey` null (item inexistente) passa: a rota já responde 404 depois.
+ */
+export function assertPodeGerirLista(listKey, { isAdmin } = {}) {
+  if (listKey === COMMITTEE_LIST_KEY && isAdmin !== true) {
+    throw forbidden('Somente um administrador pode mudar quem é do Comitê.');
+  }
+}
+
+/**
  * A GMUD só fica DISPONÍVEL (agenda, vínculo de massivas, HSM, conclusão, reagendamento) quando o
  * Comitê aprovou E as áreas aprovaram (ou não se aplicam). O Comitê e as áreas decidem em paralelo.
  */
