@@ -6,10 +6,12 @@ const MAX_SPLITTERS_SHOWN = 12
 type Props = {
   conflicts: MassivaSplitterConflicts
   labelByCode: ReadonlyMap<string, string>
+  /** O operador marcou "incluir mesmo assim" e escreveu o relato. */
+  released?: boolean
 }
 
 /** Avisa, antes do clique, que a abertura será recusada e o que tirar da seleção para liberar. */
-export function MassivaSplitterConflictsAlert({ conflicts, labelByCode }: Props) {
+export function MassivaSplitterConflictsAlert({ conflicts, labelByCode, released = false }: Props) {
   const { massivas, gmuds, canOverride } = conflicts
   if (massivas.length === 0 && gmuds.length === 0) return null
 
@@ -21,7 +23,9 @@ export function MassivaSplitterConflictsAlert({ conflicts, labelByCode }: Props)
       <div className="flex items-start gap-3">
         <Ban className="mt-0.5 size-4 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-sm font-semibold">A abertura desta massiva será bloqueada</p>
+          <p className="text-sm font-semibold">
+            {released ? 'Abertura liberada com relato' : 'A abertura desta massiva será bloqueada'}
+          </p>
 
           {massivas.map((m) => {
             const names = m.splitterCodes.map((code) => labelByCode.get(code) ?? code)
@@ -48,9 +52,11 @@ export function MassivaSplitterConflictsAlert({ conflicts, labelByCode }: Props)
             </p>
           ))}
 
-          <p className="text-xs opacity-90">
+          <p className={released ? 'hidden' : 'text-xs opacity-90'}>
             {massivas.length > 0
-              ? 'Para abrir, tire esses splitters da seleção ou finalize a massiva que já está aberta neles.'
+              ? gmuds.length === 0
+                ? 'Para abrir, tire esses splitters da seleção, finalize a massiva aberta neles ou marque "Incluir estes clientes mesmo assim" e escreva o relato.'
+                : 'Para abrir, tire esses splitters da seleção ou finalize a massiva que já está aberta neles.'
               : 'Aguarde o fim da GMUD para abrir.'}
             {massivas.length > 0 && gmuds.length > 0 ? ' Também é preciso aguardar o fim da GMUD.' : ''}
             {canOverride

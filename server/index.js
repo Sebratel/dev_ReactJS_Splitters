@@ -2277,7 +2277,7 @@ app.post('/api/massiva/clientes-em-evento', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Trava por splitter/CTO/PON (MBA-1979). Chamada pelo front ANTES de abrir no Elleven:
 //  - bloqueia (409) se já há massiva aberta no mesmo splitter ou se outra abertura está reservando-o;
-//  - admin pode passar por cima do conflito com justificativa (registrada em log);
+//  - o conflito com massiva é liberado com relato (registrado em log); com GMUD em execução, só por admin;
 //  - reserva os splitters no banco por alguns minutos (chave única), liberada ao fim da abertura.
 // Sem MySQL de massivas configurado, não bloqueia (devolve skipped).
 // ---------------------------------------------------------------------------
@@ -2325,13 +2325,13 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
       return res.json({ success: true, data: { skipped: true, token: null } });
     }
     const perms = actor?.profile?.permissions ?? actor?.permissions ?? {};
+    const { conflicts, gmudConflicts } = await findSplitterGuardConflicts({ codes, labels: req.body?.splitterLabels });
     const override = canOverrideSplitterConflict({
       isAdmin: perms.isAdmin === true,
       override: req.body?.override === true,
       justification: req.body?.justification,
+      hasGmudConflict: gmudConflicts.length > 0,
     });
-
-    const { conflicts, gmudConflicts } = await findSplitterGuardConflicts({ codes, labels: req.body?.splitterLabels });
     if ((conflicts.length > 0 || gmudConflicts.length > 0) && !override) {
       return res.status(409).json({
         success: false,
@@ -2357,7 +2357,7 @@ app.post('/api/massiva/splitter-guard/reserve', async (req, res) => {
       });
     }
     if (conflicts.length > 0 || gmudConflicts.length > 0) {
-      logger.warn('[massiva-splitter-guard] Conflito de splitter liberado por admin.', {
+      logger.warn('[massiva-splitter-guard] Conflito de splitter liberado.', {
         gmudProtocols: gmudConflicts.map((g) => g.protocol),
         by: gmudActorEmail(actor),
         justification: String(req.body?.justification ?? '').trim(),

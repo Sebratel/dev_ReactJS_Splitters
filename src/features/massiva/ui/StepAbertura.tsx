@@ -12,6 +12,7 @@ import type {
   MassivaOpenFinalContext,
   MassivaOpenReadinessView,
 } from '@/features/massiva/model/massivaOpenReadiness'
+import { isReleaseReasonValid } from '@/features/massiva/lib/markReleasedOpening'
 import { useMassivaOpenDraftStore } from '@/features/massiva/store/massivaOpenDraftStore'
 import { MassivaOpenDraftFields } from '@/features/massiva/ui/MassivaOpenDraftFields'
 import { MassivaClientConflictsAlert } from '@/features/massiva/ui/MassivaClientConflictsAlert'
@@ -116,8 +117,21 @@ export function StepAbertura({
     hideNetworkFields !== true,
     { opening, ignoreProtocols: justOpenedProtocols },
   )
+  // Massiva no mesmo splitter pode ser liberada com relato; GMUD em execução, só por administrador.
+  const releaseReason = useMassivaOpenDraftStore((s) => s.releaseReason)
+  const setReleaseReason = useMassivaOpenDraftStore((s) => s.setReleaseReason)
+  const setReleaseProtocols = useMassivaOpenDraftStore((s) => s.setReleaseProtocols)
+  const splitterBusy =
+    hideNetworkFields !== true && splitterConflicts.massivas.length > 0 && splitterConflicts.gmuds.length === 0
+  const releaseKey = splitterBusy ? splitterConflicts.massivas.map((m) => m.protocol).join(',') : ''
+  useEffect(() => {
+    setReleaseProtocols(releaseKey === '' ? [] : releaseKey.split(',').map(Number))
+  }, [releaseKey, setReleaseProtocols])
+  const released = splitterBusy && includeConflictingClients && isReleaseReasonValid(releaseReason)
   const openingBlocked =
-    hideNetworkFields !== true && (splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0)
+    hideNetworkFields !== true &&
+    !released &&
+    (splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0)
 
   // Assinatura da seleção (AP/slot/porta/splitters). Quando muda de fato, reseta os
   // campos da abertura (relato, quem identificou, protocolo de infra) para o padrão —
@@ -300,7 +314,11 @@ export function StepAbertura({
       ) : null}
 
       {hideNetworkFields !== true ? (
-        <MassivaSplitterConflictsAlert conflicts={splitterConflicts} labelByCode={splitterLabelByCode} />
+        <MassivaSplitterConflictsAlert
+          conflicts={splitterConflicts}
+          labelByCode={splitterLabelByCode}
+          released={released}
+        />
       ) : null}
 
       {hideNetworkFields !== true ? (
@@ -309,6 +327,9 @@ export function StepAbertura({
           conflicts={clientConflicts}
           includeAnyway={includeConflictingClients}
           onIncludeAnywayChange={setIncludeConflictingClients}
+          splitterBusy={splitterBusy}
+          releaseReason={releaseReason}
+          onReleaseReasonChange={setReleaseReason}
           disabled={!draftFormEnabled}
         />
       ) : null}

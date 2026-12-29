@@ -8,7 +8,8 @@ export const EXPECTED_MASSIVA_CATALOG_TITLES = [
 ] as const
 
 export function normalizeMassivaCatalogTitle(raw: string): string {
-  return raw.trim().replace(/\s+/g, ' ').toLowerCase()
+  // A marca de abertura liberada não tira a massiva do catálogo.
+  return raw.replace(/\s*\[LIBERADA\]\s*$/i, '').trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
 const NORMALIZED_EXPECTED_SET = new Set(
