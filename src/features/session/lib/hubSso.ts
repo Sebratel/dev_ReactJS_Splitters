@@ -72,9 +72,22 @@ export async function consumeHubSsoToken(): Promise<void> {
   }
 }
 
-export type AuthConfig = { hubSso: boolean; hubOnly: boolean }
+export type AuthConfig = { hubSso: boolean; hubOnly: boolean; hubAppId?: string | null }
 
 const AUTH_CONFIG_FALLBACK: AuthConfig = { hubSso: false, hubOnly: false }
+
+/**
+ * Endereço do Hub que abre o Splitters já na tela pedida (`/app/<id>?destino=/gmud/1`). Sem id do app
+ * ou sem um caminho do próprio Splitters (começa com uma única "/"), cai no endereço do Hub.
+ */
+export function hubAppLaunchUrl(hubOrigin: string, appId: string | null | undefined, destino: string | null | undefined): string {
+  const hub = hubOrigin.replace(/\/+$/, '')
+  const id = (appId ?? '').trim()
+  const alvo = (destino ?? '').trim()
+  const caminhoValido = alvo.startsWith('/') && !alvo.startsWith('//') && !alvo.includes('\\') && alvo !== '/' && !alvo.startsWith('/login')
+  if (id === '' || !caminhoValido) return hubOrigin
+  return `${hub}/app/${encodeURIComponent(id)}?destino=${encodeURIComponent(alvo)}`
+}
 let authConfigPromise: Promise<AuthConfig> | null = null
 
 /** `GET /api/auth/config` (público). Falha de rede = sem trava: o BFF confere de novo a cada chamada. */
