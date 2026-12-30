@@ -47,6 +47,8 @@ export type MassivaOpenFinalContext = {
    * gateway deduplicar (retry após timeout / duplo clique não gera protocolo duplicado).
    */
   idempotencyKey?: string
+  /** Admin: abrir mesmo com massiva aberta no mesmo splitter (MBA-1979); a justificativa fica no log do servidor. */
+  splitterOverride?: { justification: string }
 }
 
 export type MassivaOpenReadinessView =

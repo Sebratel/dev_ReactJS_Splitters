@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type { Olt } from '@/features/splitters/model/olt'
 
 type AccessPointApiRow = {
@@ -56,9 +55,9 @@ function pickOptionalDouble(value: unknown): number | null {
 }
 
 export async function fetchAccessPointsForFiltersFromLocalDb(): Promise<Olt[]> {
-  const url = `${env.localBffUrl}/api/splitters/access-points`
+  const url = '/api/splitters/access-points'
 
-  const response = await fetchWithSessionAuth(url)
+  const response = await fetchSplittersApi(url)
   if (!response.ok) {
     throw new Error(
       `Erro ao consultar pontos de acesso para filtros no BFF Local: ${response.status}`,

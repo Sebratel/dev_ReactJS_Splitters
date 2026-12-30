@@ -28,6 +28,11 @@ export type MassivaOpenMutationSuccessPayload = {
   excludedClientsEventProtocols?: number[]
 }
 
+function openedSummary(successes: readonly MassivaOpenSingleResult[]): string {
+  if (successes.length === 0) return ''
+  return `Abertas: ${successes.map((s) => `${s.accessPointCode} (protocolo ${s.protocol ?? 'não informado'})`).join(', ')}.`
+}
+
 /**
  * Pelo menos um POST falhou — pode haver sucessos parciais (paridade loop em `_openMassiva`).
  */
@@ -40,11 +45,13 @@ export class MassivaOpenAggregateError extends Error {
       accessPointCode: string
       message: string
     }>,
+    /** O que aconteceu com os pontos que abriram (o splitters-service os completa mesmo com falha em outro). */
+    public readonly warning?: string,
   ) {
     const detail = failures.map((f) => `${f.accessPointCode}: ${f.message}`).join('\n')
     super(
       failures.length > 0
-        ? `Falha ao abrir massiva.\n${detail}`
+        ? ['Falha ao abrir massiva.', detail, openedSummary(successes), warning].filter(Boolean).join('\n')
         : 'Falha ao abrir massiva.',
     )
   }

@@ -4,6 +4,7 @@ const fetchMock = vi.fn()
 vi.mock('@/shared/api/fetchWithSessionAuth', () => ({
   fetchWithSessionAuth: (...args: unknown[]) => fetchMock(...args),
 }))
+vi.mock('@/shared/api/bffClient', () => ({ bffClient: { request: vi.fn() } }))
 
 import { finalizeMassivaOnServer } from '@/features/massiva/api/finalizeMassivaOnServer'
 

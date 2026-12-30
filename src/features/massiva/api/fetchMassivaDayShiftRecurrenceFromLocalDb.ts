@@ -2,8 +2,7 @@ import {
   mergeMassivaDayShiftRecurrenceCounts,
   type MassivaDayShiftRecurrenceCell,
 } from '@/features/intelligence/lib/massivaDayShiftRecurrence'
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export async function fetchMassivaDayShiftRecurrenceFromLocalDb(
   openedRange?: { start: Date; end: Date },
@@ -14,8 +13,8 @@ export async function fetchMassivaDayShiftRecurrenceFromLocalDb(
     body.openedAtTo = openedRange.end.toISOString()
   }
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/day-shift-recurrence`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/day-shift-recurrence',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

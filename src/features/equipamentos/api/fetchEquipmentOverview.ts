@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type {
   EquipmentOverview,
   EquipmentModelCount,
@@ -45,8 +44,8 @@ function parseOverview(raw: Record<string, unknown>): EquipmentOverview {
 export async function fetchEquipmentOverview(
   signal?: AbortSignal,
 ): Promise<EquipmentOverview> {
-  const url = `${env.localBffUrl}/api/equipamentos/overview`
-  const response = await fetchWithSessionAuth(url, { signal })
+  const url = '/api/equipamentos/overview'
+  const response = await fetchSplittersApi(url, { signal })
 
   if (!response.ok) {
     throw new Error(`Erro ao consultar overview de equipamentos: ${response.status}`)

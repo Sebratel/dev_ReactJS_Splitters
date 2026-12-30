@@ -5,6 +5,9 @@ vi.mock('@/shared/config/env', () => ({
   isLocalDevHostname: () => true,
 }))
 
+// Sem o mock, a falta de token carrega o SDK real do Firebase e o teste estoura o tempo.
+vi.mock('@/shared/config/firebase', () => ({ firebaseAuth: null }))
+
 import { fetchNetworkStats } from '@/shared/api/fetchNetworkStats'
 
 describe('fetchNetworkStats', () => {

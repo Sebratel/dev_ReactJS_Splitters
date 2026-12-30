@@ -1408,7 +1408,7 @@ export function GmudNewScreen({ edicao }: { edicao?: GmudEdicaoProps } = {}) {
           </pre>
           <p className="mt-2 text-[11px] text-on-surface-variant/70">
             Classificação: Catálogo GMUD · Tipo "Gestão de Mudança de Rede" · Categoria "Infraestrutura
-            (GMUD)" · Equipe CGR.
+            (GMUD)" · Equipe HUB GMUD.
           </p>
         </div>
 

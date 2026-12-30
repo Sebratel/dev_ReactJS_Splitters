@@ -66,6 +66,28 @@ describe('cancelMassivaTicket — protocolo de infra junto (backend)', () => {
     expect(r.localHistoryWarning).toContain('1900')
   })
 
+  it('infra mantida aberta por atender outras massivas: informa, sem dizer que foi cancelada', async () => {
+    finalizeOnServer.mockResolvedValue({
+      handled: true,
+      infraCancel: { protocol: 1900, ok: true, keptOpen: true, openMassivas: [1889, 1890] },
+    })
+    const r = await cancelMassivaTicket(base)
+    expect(r.infraCancelledProtocol).toBeUndefined()
+    expect(r.localHistoryWarning).toContain('1900 continua aberto')
+    expect(r.localHistoryWarning).toContain('1889, 1890')
+  })
+
+  it('sem conferir outras massivas: cita a infra e não manda cancelar à mão', async () => {
+    finalizeOnServer.mockResolvedValue({
+      handled: true,
+      infraCancel: { protocol: 1900, ok: false, unverified: true, reason: 'mysql fora' },
+    })
+    const r = await cancelMassivaTicket(base)
+    expect(r.localHistoryWarning).toContain('1900')
+    expect(r.localHistoryWarning).toContain('Confira antes')
+    expect(r.localHistoryWarning).not.toContain('Cancele-o manualmente')
+  })
+
   it('massiva sem infra: resultado simples como antes', async () => {
     finalizeOnServer.mockResolvedValue({ handled: true })
     expect(await cancelMassivaTicket(base)).toEqual({ ok: true })
@@ -102,6 +124,21 @@ describe('cancelMassivaTicket — fallback pelo navegador (backend sem gateway)'
     expect(r.localHistoryWarning).toContain('1900')
     expect(r.localHistoryWarning).toContain('Elleven recusou')
     expect(registerCancelled).toHaveBeenCalledTimes(1)
+  })
+
+  it('infra que ainda atende outra massiva aberta não é cancelada', async () => {
+    const r = await cancelMassivaTicket({
+      ...base, infraProtocol: 1900, infraAssignmentId: 555, infraOtherOpenProtocols: [1889],
+    })
+    const ids = bffRequest.mock.calls.map((c) => (c[0] as { body?: { assignmentId?: string } }).body?.assignmentId)
+    expect(ids).not.toContain('555')
+    expect(r.infraCancelledProtocol).toBeUndefined()
+    expect(r.localHistoryWarning).toContain('1889')
+  })
+
+  it('histórico local indisponível: avisa que não conferiu a infra', async () => {
+    const r = await cancelMassivaTicket({ ...base, infraLinkUnknown: true })
+    expect(r.localHistoryWarning).toContain('não foi possível conferir')
   })
 
   it('sem infra, só a massiva é cancelada', async () => {

@@ -12,9 +12,12 @@ import type {
   MassivaOpenFinalContext,
   MassivaOpenReadinessView,
 } from '@/features/massiva/model/massivaOpenReadiness'
+import { isReleaseReasonValid } from '@/features/massiva/lib/markReleasedOpening'
 import { useMassivaOpenDraftStore } from '@/features/massiva/store/massivaOpenDraftStore'
 import { MassivaOpenDraftFields } from '@/features/massiva/ui/MassivaOpenDraftFields'
 import { MassivaClientConflictsAlert } from '@/features/massiva/ui/MassivaClientConflictsAlert'
+import { MassivaSplitterConflictsAlert } from '@/features/massiva/ui/MassivaSplitterConflictsAlert'
+import { useMassivaSplitterConflicts } from '@/features/massiva/hooks/useMassivaSplitterConflicts'
 import { useMassivaClientConflicts } from '@/features/massiva/hooks/useMassivaClientConflicts'
 import { isGoogleIdentityConfigured } from '@/shared/config/env'
 import { formatQueryError } from '@/shared/lib/formatQueryError'
@@ -30,6 +33,10 @@ type StepAberturaProps = {
   hideNetworkFields?: boolean
   sistemaOptions?: readonly string[]
   sistemaTipo?: 'interno' | 'externo'
+  /** Abertura em andamento. */
+  opening?: boolean
+  /** Protocolos abertos nesta tela na última abertura. */
+  justOpenedProtocols?: readonly number[]
 }
 
 function Notice({
@@ -65,6 +72,8 @@ export function StepAbertura({
   hideNetworkFields,
   sistemaOptions,
   sistemaTipo,
+  opening = false,
+  justOpenedProtocols,
 }: StepAberturaProps) {
   const assignmentDescription = useMassivaOpenDraftStore((s) => s.assignmentDescription)
   const descriptionAutoSync = useMassivaOpenDraftStore((s) => s.descriptionAutoSync)
@@ -101,6 +110,28 @@ export function StepAbertura({
   const includeConflictingClients = useMassivaOpenDraftStore((s) => s.includeConflictingClients)
   const setIncludeConflictingClients = useMassivaOpenDraftStore((s) => s.setIncludeConflictingClients)
   const { conflicts: clientConflicts } = useMassivaClientConflicts(fullConnections, hideNetworkFields !== true)
+  // Trava por splitter: avisa antes do clique que a abertura será recusada.
+  // A massiva que está sendo (ou acabou de ser) aberta nesta tela não conta como conflito dela mesma.
+  const { conflicts: splitterConflicts, labelByCode: splitterLabelByCode } = useMassivaSplitterConflicts(
+    preparedBasis?.topology.routes,
+    hideNetworkFields !== true,
+    { opening, ignoreProtocols: justOpenedProtocols },
+  )
+  // Massiva no mesmo splitter pode ser liberada com relato; GMUD em execução, só por administrador.
+  const releaseReason = useMassivaOpenDraftStore((s) => s.releaseReason)
+  const setReleaseReason = useMassivaOpenDraftStore((s) => s.setReleaseReason)
+  const setReleaseProtocols = useMassivaOpenDraftStore((s) => s.setReleaseProtocols)
+  const splitterBusy =
+    hideNetworkFields !== true && splitterConflicts.massivas.length > 0 && splitterConflicts.gmuds.length === 0
+  const releaseKey = splitterBusy ? splitterConflicts.massivas.map((m) => m.protocol).join(',') : ''
+  useEffect(() => {
+    setReleaseProtocols(releaseKey === '' ? [] : releaseKey.split(',').map(Number))
+  }, [releaseKey, setReleaseProtocols])
+  const released = splitterBusy && includeConflictingClients && isReleaseReasonValid(releaseReason)
+  const openingBlocked =
+    hideNetworkFields !== true &&
+    !released &&
+    (splitterConflicts.massivas.length > 0 || splitterConflicts.gmuds.length > 0)
 
   // Assinatura da seleção (AP/slot/porta/splitters). Quando muda de fato, reseta os
   // campos da abertura (relato, quem identificou, protocolo de infra) para o padrão —
@@ -283,10 +314,22 @@ export function StepAbertura({
       ) : null}
 
       {hideNetworkFields !== true ? (
+        <MassivaSplitterConflictsAlert
+          conflicts={splitterConflicts}
+          labelByCode={splitterLabelByCode}
+          released={released}
+        />
+      ) : null}
+
+      {hideNetworkFields !== true ? (
         <MassivaClientConflictsAlert
+          openingBlocked={openingBlocked}
           conflicts={clientConflicts}
           includeAnyway={includeConflictingClients}
           onIncludeAnywayChange={setIncludeConflictingClients}
+          splitterBusy={splitterBusy}
+          releaseReason={releaseReason}
+          onReleaseReasonChange={setReleaseReason}
           disabled={!draftFormEnabled}
         />
       ) : null}
@@ -358,7 +401,7 @@ export function StepAbertura({
 
       {requestsByAp.length > 0 ? (
         <div className="space-y-3">
-          {readiness.status === 'ready-to-open' ? (
+          {readiness.status === 'ready-to-open' && !openingBlocked ? (
             <Notice
               title="Fluxo pronto"
               description="A abertura está pronta para envio. Revise a descrição e use a ação principal fixa no rodapé."

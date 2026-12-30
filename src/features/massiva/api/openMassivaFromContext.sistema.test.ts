@@ -6,6 +6,12 @@ const closeMassivaTicket = vi.fn()
 const registerHistory = vi.fn()
 
 // A exclusão de clientes que já estão em outro evento consulta o BFF; aqui nada é excluído.
+vi.mock('@/features/massiva/api/massivaSplitterGuard', () => ({
+  reserveMassivaSplitters: vi.fn().mockResolvedValue(null),
+  releaseMassivaSplitters: vi.fn().mockResolvedValue(undefined),
+  collectSplitterCodes: () => [],
+  collectSplitterLabels: () => [],
+}))
 vi.mock('@/features/massiva/api/excludeClientsInOtherEvents', () => ({
   excludeClientsInOtherEvents: async (context: unknown) => ({
     context, excludedCount: 0, eventProtocols: [], excludedClientes: [], blockedBy: new Map(),

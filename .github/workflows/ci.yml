@@ -158,6 +158,30 @@ jobs:
             echo "::warning::elastic-apm-node ausente — o servidor do SPA vai correr sem APM."
           fi
 
+      # Sobe a mesma stack lendo de um Vault de verdade (modo dev, valores fictícios): cobre o preload do
+      # backend, o entrypoint do nginx e o acesso ao host por `vault.interno`.
+      - name: Stack com segredos no Vault
+        run: |
+          docker run -d --name vault-ci -p 8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=ci \
+            -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN=ci hashicorp/vault:1.18.5
+          timeout 30 sh -c 'until docker exec vault-ci vault status >/dev/null 2>&1; do sleep 1; done'
+          v() { docker exec -i vault-ci vault "$@"; }
+          echo 'path "secret/data/splitters/ci" { capabilities = ["read"] }' | v policy write splitters-ci -
+          v auth enable approle
+          v write auth/approle/role/splitters-ci token_policies=splitters-ci
+          v kv put -mount=secret splitters/ci N8N_INTERNAL_SECRET=ficticio \
+            GATEWAY_BASIC_AUTH_USER=usuario-ci GATEWAY_BASIC_AUTH_PASSWORD='s3nha "$ ficticia'
+          export VAULT_SECRET_PATH=splitters/ci
+          VAULT_ROLE_ID=$(v read -field=role_id auth/approle/role/splitters-ci/role-id)
+          VAULT_SECRET_ID=$(v write -f -field=secret_id auth/approle/role/splitters-ci/secret-id)
+          export VAULT_ROLE_ID VAULT_SECRET_ID
+          docker compose -f docker-compose.portainer.yml up -d --wait
+          curl -fsS --retry 15 --retry-delay 2 --retry-all-errors http://localhost:3177/ -o /dev/null
+          docker compose -f docker-compose.portainer.yml logs backend | grep '3 variáveis carregadas do Vault'
+          esperado=$(printf '%s' 'usuario-ci:s3nha "$ ficticia' | base64 -w0)
+          docker compose -f docker-compose.portainer.yml exec -T frontend \
+            grep -qF "Basic $esperado" /etc/nginx/conf.d/gateway-auth.conf
+
       - name: Logs da stack
         if: failure()
         run: |
@@ -174,6 +198,7 @@ jobs:
         if: always()
         run: |
           docker compose -f docker-compose.portainer.yml down -v
+          docker rm -f vault-ci || true
           docker network rm dev_reactjs_splitters_nexaview-network || true
 
   # Check único para a proteção de branch apontar. `if: always()` ao nível do job, senão

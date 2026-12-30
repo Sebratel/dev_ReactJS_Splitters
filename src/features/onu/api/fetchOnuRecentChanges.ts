@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 import type {
   OnuRecentChanges,
   OnuStatusChange,
@@ -41,8 +40,8 @@ export function parseEvents(raw: unknown): OnuStatusChange[] {
 
 /** Feed de quedas/recuperações recentes de ONU (near-real-time). */
 export async function fetchOnuRecentChanges(): Promise<OnuRecentChanges | null> {
-  const url = `${env.localBffUrl}/api/onu-diagnostics/recent-changes`
-  const response = await fetchWithSessionAuth(url)
+  const url = '/api/onu-diagnostics/recent-changes'
+  const response = await fetchSplittersApi(url)
 
   if (response.status === 503) return null
   if (!response.ok) {

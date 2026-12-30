@@ -25,6 +25,7 @@ const EVENT_LABEL: Record<string, { title: string; tone: TimelineTone }> = {
   reagendada: { title: 'Janela reagendada', tone: 'warning' },
   massiva_vinculada: { title: 'Massiva vinculada', tone: 'neutral' },
   massiva_desvinculada: { title: 'Massiva desvinculada', tone: 'neutral' },
+  massiva_finalizada: { title: 'Massiva vinculada finalizada', tone: 'warning' },
   anexo_adicionado: { title: 'Anexo incluído', tone: 'neutral' },
   anexo_removido: { title: 'Anexo removido', tone: 'warning' },
   fluxograma_criado: { title: 'Fluxograma gerado', tone: 'primary' },
@@ -52,6 +53,10 @@ function detailFor(e: EventLike): string | null {
   }
   if (e.type === 'massiva_vinculada' || e.type === 'massiva_desvinculada') {
     return p.massivaProtocol ? `Massiva ${String(p.massivaProtocol)}` : null
+  }
+  if (e.type === 'massiva_finalizada') {
+    const verbo = p.mode === 'encerrar' ? 'encerrada' : 'cancelada'
+    return p.massivaProtocol ? `Massiva ${String(p.massivaProtocol)} ${verbo}` : null
   }
   if (e.type === 'encerrada_elleven') {
     return p.motivo === 'negada' ? 'Cancelamento (GMUD negada)' : p.motivo === 'concluida' ? 'Encerramento (GMUD concluída)' : null

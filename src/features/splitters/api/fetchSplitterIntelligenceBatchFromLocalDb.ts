@@ -1,7 +1,6 @@
 import type { SplitterMassivaStats } from '@/features/splitters/model/splitterOperationalInsights'
 import type { SplitterTrend } from '@/features/splitters/model/splitterTrend'
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 type TrendApiRow = {
   splitterCode?: unknown
@@ -50,8 +49,8 @@ export async function fetchSplitterIntelligenceBatchFromLocalDb(
     params.set('from', massivaOpenedRange.start.toISOString())
     params.set('to', massivaOpenedRange.end.toISOString())
   }
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/splitters/intelligence-batch?${params}`,
+  const response = await fetchSplittersApi(
+    `/api/splitters/intelligence-batch?${params}`,
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar lote de inteligência de splitters no BFF: ${response.status}`)

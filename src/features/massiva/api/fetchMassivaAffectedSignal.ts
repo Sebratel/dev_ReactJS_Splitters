@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 /** Faixa de sinal atual da ONU do cliente. */
 export type MassivaAffectedSignalBucket = 'online' | 'degraded' | 'offline' | 'unknown'
@@ -49,8 +48,8 @@ export async function fetchMassivaAffectedSignal(input: {
   protocol: number
   assignmentId: number | null
 }): Promise<MassivaAffectedSignalResult> {
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/affected-clients-signal`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/affected-clients-signal',
     {
       method: 'POST',
       headers: {

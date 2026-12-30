@@ -1,5 +1,4 @@
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
-import { env } from '@/shared/config/env'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type MassivaAffectedVerificationRow = {
   protocol: number | null
@@ -21,8 +20,8 @@ export type MassivaAffectedVerificationRow = {
 export async function fetchMassivaAffectedVerifications(
   limit = 20,
 ): Promise<MassivaAffectedVerificationRow[]> {
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/affected-verifications?limit=${encodeURIComponent(String(limit))}`,
+  const response = await fetchSplittersApi(
+    `/api/massiva/history/affected-verifications?limit=${encodeURIComponent(String(limit))}`,
   )
   if (!response.ok) {
     throw new Error(`Erro ao consultar verificações de clientes afetados: ${response.status}`)

@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type VerifyMassivaAffectedClientsResult = {
   total: number
@@ -20,8 +19,8 @@ export async function verifyMassivaAffectedClients(input: {
   /** Usuário logado que está verificando. */
   verifiedBy?: string
 }): Promise<VerifyMassivaAffectedClientsResult> {
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/verify-affected-clients`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/verify-affected-clients',
     {
       method: 'POST',
       headers: {

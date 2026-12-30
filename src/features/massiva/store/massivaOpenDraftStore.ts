@@ -23,6 +23,10 @@ type MassivaOpenDraftState = {
    * escolhe incluí-los mesmo assim (ex.: o outro evento é um protocolo esquecido). Não persistido.
    */
   includeConflictingClients: boolean
+  /** Relato que libera a abertura em splitter que já tem massiva. Não persistido. */
+  releaseReason: string
+  /** Massivas abertas que ocupam os splitters da seleção e podem ser liberadas com relato. Não persistido. */
+  releaseProtocols: readonly number[]
 
   assignmentForecastDate: string
   assignmentForecastTime: string
@@ -76,6 +80,8 @@ type MassivaOpenDraftState = {
   setSistemaAfetado: (value: string) => void
   setSistemaDescricaoIncidente: (value: string) => void
   setIncludeConflictingClients: (value: boolean) => void
+  setReleaseReason: (value: string) => void
+  setReleaseProtocols: (value: readonly number[]) => void
   setAssignmentForecastDate: (value: string) => void
   setAssignmentForecastTime: (value: string) => void
   setEventStartDate: (value: string) => void
@@ -149,6 +155,9 @@ function buildInitialDraft() {
     descriptionAutoSync: true,
     sistemaAfetado: '',
     sistemaDescricaoIncidente: '',
+    includeConflictingClients: false,
+    releaseReason: '',
+    releaseProtocols: [] as readonly number[],
     ...defaultForecastDates(),
     ...nowEventDates(),
     initialReport: '',
@@ -172,6 +181,8 @@ const createInitialState = () => ({
   sistemaAfetado: '',
   sistemaDescricaoIncidente: '',
   includeConflictingClients: false,
+  releaseReason: '',
+  releaseProtocols: [] as readonly number[],
   assignmentForecastDate: initial.assignmentForecastDate,
   assignmentForecastTime: initial.assignmentForecastTime,
   eventStartDate: initial.eventStartDate,
@@ -200,6 +211,8 @@ export const useMassivaOpenDraftStore = create<MassivaOpenDraftState>()(
       setSistemaAfetado: (sistemaAfetado) => set({ sistemaAfetado }),
       setSistemaDescricaoIncidente: (sistemaDescricaoIncidente) => set({ sistemaDescricaoIncidente }),
       setIncludeConflictingClients: (includeConflictingClients) => set({ includeConflictingClients }),
+      setReleaseReason: (releaseReason) => set({ releaseReason }),
+      setReleaseProtocols: (releaseProtocols) => set({ releaseProtocols }),
       setAssignmentForecastDate: (assignmentForecastDate) =>
         set({ assignmentForecastDate }),
       setAssignmentForecastTime: (assignmentForecastTime) =>
@@ -236,6 +249,8 @@ export const useMassivaOpenDraftStore = create<MassivaOpenDraftState>()(
           state.openFieldsSelectionKey === key
             ? {}
             : {
+                includeConflictingClients: false,
+                releaseReason: '',
                 initialReport: '',
                 eventIdentifiedBy: 'tecnico' as MassivaEventIdentifiedBy,
                 infraProtocolType: 'none' as MassivaInfraProtocolSelection,

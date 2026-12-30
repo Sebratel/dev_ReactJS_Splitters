@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { trackUsageAction } from '@/features/analytics/api/trackUsageEvent'
 import { openMassivaFromContext } from '@/features/massiva/api/openMassivaFromContext'
+import { isReleaseReasonValid, markReleasedOpening } from '@/features/massiva/lib/markReleasedOpening'
 import { massivaTicketsFromOpenSuccess } from '@/features/massiva/lib/massivaTicketsFromOpenSuccess'
 import {
   appendRecentOpenTicketsToStorage,
@@ -11,8 +12,9 @@ import { massivaKeys } from '@/features/massiva/model/massivaKeys'
 import { splittersKeys } from '@/features/splitters/model/splittersKeys'
 import { clearPendingGmudLink, getPendingGmudLink } from '@/features/gmud/lib/pendingGmudLink'
 import { linkMassivaToGmud } from '@/features/gmud/api/gmudLinks'
-import type {
-  MassivaOpenMutationSuccessPayload,
+import {
+  isMassivaOpenAggregateError,
+  type MassivaOpenMutationSuccessPayload,
 } from '@/features/massiva/model/massivaOpenMutation'
 import type {
   MassivaOpenFinalContext,
@@ -40,6 +42,12 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
     MassivaOpenFinalContext
   >({
     mutationFn: (context) => openMassivaFromContext(context),
+    onError: (error) => {
+      // Falha parcial: os pontos que abriram já existem e precisam aparecer na lista.
+      if (isMassivaOpenAggregateError(error) && error.successes.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: massivaKeys.all })
+      }
+    },
     onSuccess: (data, context) => {
       resetDraft()
       attemptKeyRef.current = null // rotaciona a chave após sucesso
@@ -84,7 +92,7 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
   // `onSettled` (sucesso ou erro), permitindo um novo envio legítimo depois.
   const submittingRef = useRef(false)
 
-  const submitOpen = () => {
+  const submitOpen = (splitterOverride?: { justification: string }) => {
     if (submittingRef.current || mutation.isPending) return
     if (readiness.status !== 'ready-to-open') return
     submittingRef.current = true
@@ -94,8 +102,16 @@ export function useMassivaOpenMutation(readiness: MassivaOpenReadinessView) {
           ? crypto.randomUUID()
           : `k_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
     }
+    const context = { ...readiness.context, idempotencyKey: attemptKeyRef.current }
+    // Liberação: justificativa do administrador (rodapé) ou "incluir mesmo assim" com relato.
+    const draft = useMassivaOpenDraftStore.getState()
+    const released =
+      draft.includeConflictingClients &&
+      draft.releaseProtocols.length > 0 &&
+      isReleaseReasonValid(draft.releaseReason)
+    const reason = splitterOverride?.justification ?? (released ? draft.releaseReason : null)
     mutation.mutate(
-      { ...readiness.context, idempotencyKey: attemptKeyRef.current },
+      reason === null ? context : markReleasedOpening(context, { reason, protocols: draft.releaseProtocols }),
       {
         onSettled: () => {
           submittingRef.current = false

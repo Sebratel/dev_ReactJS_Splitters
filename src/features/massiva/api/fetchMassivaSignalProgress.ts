@@ -1,5 +1,4 @@
-import { env } from '@/shared/config/env'
-import { fetchWithSessionAuth } from '@/shared/api/fetchWithSessionAuth'
+import { fetchSplittersApi } from '@/shared/api/splittersApi'
 
 export type MassivaSignalProgress = { recovered: number; total: number }
 
@@ -14,8 +13,8 @@ export async function fetchMassivaSignalProgress(
   const out = new Map<number, MassivaSignalProgress>()
   if (items.length === 0) return out
 
-  const response = await fetchWithSessionAuth(
-    `${env.localBffUrl}/api/massiva/history/affected-signal-progress`,
+  const response = await fetchSplittersApi(
+    '/api/massiva/history/affected-signal-progress',
     {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json;charset=UTF-8' },
